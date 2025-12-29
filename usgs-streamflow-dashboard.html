@@ -1,0 +1,1334 @@
+<!-- Version 0.01 - Initial Build - Created 2025-12-28 -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>USGS Stream Flow Monitor</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Public+Sans:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Public Sans', sans-serif;
+            background: linear-gradient(180deg, #f0ead6 0%, #e8dcc0 50%, #d4c4a8 100%);
+            background-attachment: fixed;
+            color: #2d2d2d;
+            min-height: 100vh;
+        }
+
+        /* Topographic contour lines background */
+        body::before {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-image: 
+                repeating-linear-gradient(0deg, transparent, transparent 35px, rgba(139, 90, 43, 0.03) 35px, rgba(139, 90, 43, 0.03) 36px),
+                repeating-linear-gradient(90deg, transparent, transparent 35px, rgba(139, 90, 43, 0.03) 35px, rgba(139, 90, 43, 0.03) 36px);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+            padding: 20px;
+            position: relative;
+            z-index: 1;
+        }
+
+        header {
+            background: linear-gradient(135deg, #2d5016 0%, #3d6b1f 50%, #4a7c26 100%);
+            padding: 40px;
+            border-radius: 3px;
+            box-shadow: 
+                0 4px 0 #8b5a2b,
+                0 8px 20px rgba(0,0,0,0.25),
+                inset 0 1px 0 rgba(255,255,255,0.1);
+            margin-bottom: 30px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        header::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: url("data:image/svg+xml,%3Csvg width='60' height='60' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 0h60v60H0z' fill='none'/%3E%3Cpath d='M30 0l30 30-30 30L0 30z' fill='%23000' opacity='0.03'/%3E%3C/svg%3E");
+            opacity: 0.15;
+            pointer-events: none;
+        }
+
+        h1 {
+            font-family: 'Courier Prime', monospace;
+            font-size: 2.8em;
+            color: #fff;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+            margin-bottom: 12px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+            position: relative;
+        }
+
+        h1::before {
+            content: '▲';
+            font-size: 0.6em;
+            margin-right: 15px;
+            opacity: 0.8;
+        }
+
+        .subtitle {
+            font-size: 1em;
+            color: rgba(255,255,255,0.9);
+            font-weight: 300;
+            letter-spacing: 1px;
+            position: relative;
+        }
+
+        .controls {
+            background: #fff;
+            padding: 35px;
+            border-radius: 3px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            margin-bottom: 30px;
+            border-top: 4px solid #4a7c26;
+        }
+
+        .control-section {
+            margin-bottom: 30px;
+        }
+
+        .control-section:last-child {
+            margin-bottom: 0;
+        }
+
+        .section-title {
+            font-family: 'Courier Prime', monospace;
+            font-size: 0.95em;
+            font-weight: 700;
+            color: #2d5016;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            margin-bottom: 18px;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #e8dcc0;
+        }
+
+        .control-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 20px;
+        }
+
+        .control-item {
+            display: flex;
+            flex-direction: column;
+        }
+
+        label {
+            font-size: 0.8em;
+            font-weight: 600;
+            color: #2d5016;
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        select, input[type="text"], input[type="date"] {
+            padding: 14px;
+            border: 2px solid #d4c4a8;
+            border-radius: 2px;
+            font-size: 1em;
+            font-family: 'Public Sans', sans-serif;
+            background: #fefefe;
+            color: #2d2d2d;
+            transition: all 0.3s ease;
+        }
+
+        select:focus, input:focus {
+            outline: none;
+            border-color: #4682b4;
+            box-shadow: 0 0 0 3px rgba(70, 130, 180, 0.1);
+        }
+
+        select:disabled {
+            background: #f5f5f5;
+            cursor: not-allowed;
+            opacity: 0.6;
+        }
+
+        .preset-buttons {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-top: 5px;
+        }
+
+        .preset-btn {
+            padding: 11px 20px;
+            font-size: 0.85em;
+            font-weight: 600;
+            background: #fff;
+            color: #4682b4;
+            border: 2px solid #4682b4;
+            border-radius: 2px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            font-family: 'Courier Prime', monospace;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .preset-btn:hover {
+            background: #4682b4;
+            color: white;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(70, 130, 180, 0.3);
+        }
+
+        .preset-btn:active {
+            transform: translateY(0);
+        }
+
+        .stats-toggle {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 16px;
+            background: #f0f8ff;
+            border-radius: 2px;
+            border: 2px solid #b0d4f1;
+        }
+
+        .stats-toggle input[type="checkbox"] {
+            width: 22px;
+            height: 22px;
+            cursor: pointer;
+            accent-color: #4682b4;
+        }
+
+        .stats-toggle label {
+            margin: 0;
+            cursor: pointer;
+            text-transform: none;
+            font-weight: 500;
+            letter-spacing: 0;
+        }
+
+        button#fetchData {
+            padding: 16px 32px;
+            background: linear-gradient(135deg, #4682b4 0%, #5a9fd4 100%);
+            color: white;
+            border: none;
+            border-radius: 2px;
+            font-size: 1.05em;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-family: 'Courier Prime', monospace;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            box-shadow: 0 4px 0 #376a99, 0 6px 12px rgba(0,0,0,0.2);
+            position: relative;
+            top: 0;
+        }
+
+        button#fetchData:hover:not(:disabled) {
+            background: linear-gradient(135deg, #5a9fd4 0%, #4682b4 100%);
+            box-shadow: 0 6px 0 #376a99, 0 8px 16px rgba(0,0,0,0.3);
+            top: -2px;
+        }
+
+        button#fetchData:active:not(:disabled) {
+            top: 2px;
+            box-shadow: 0 2px 0 #376a99, 0 3px 6px rgba(0,0,0,0.2);
+        }
+
+        button#fetchData:disabled {
+            background: #aaa;
+            box-shadow: 0 2px 0 #888;
+            cursor: not-allowed;
+        }
+
+        .dashboard {
+            display: none;
+        }
+
+        .dashboard.active {
+            display: block;
+            animation: fadeIn 0.5s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .info-panel {
+            background: #fff;
+            padding: 30px;
+            border-radius: 3px;
+            margin-bottom: 30px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            border-left: 6px solid #2d5016;
+        }
+
+        .info-panel h2 {
+            font-family: 'Courier Prime', monospace;
+            color: #2d5016;
+            margin-bottom: 20px;
+            font-size: 1.5em;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        .info-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 20px;
+        }
+
+        .info-item {
+            display: flex;
+            flex-direction: column;
+            padding: 15px;
+            background: #f8f9f5;
+            border-radius: 2px;
+            border: 1px solid #e8dcc0;
+        }
+
+        .info-label {
+            font-size: 0.75em;
+            color: #666;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 6px;
+        }
+
+        .info-value {
+            font-size: 1.15em;
+            color: #2d2d2d;
+            font-weight: 600;
+        }
+
+        .stats-panel {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 18px;
+            margin-bottom: 25px;
+        }
+
+        .stat-box {
+            text-align: center;
+            padding: 20px 15px;
+            background: linear-gradient(135deg, #f0f8ff 0%, #e6f2ff 100%);
+            border-radius: 2px;
+            border: 2px solid #b0d4f1;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+        }
+
+        .stat-label {
+            font-size: 0.7em;
+            color: #4682b4;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-weight: 700;
+            margin-bottom: 8px;
+        }
+
+        .stat-value {
+            font-size: 1.8em;
+            color: #2d5016;
+            font-weight: 700;
+            font-family: 'Courier Prime', monospace;
+        }
+
+        .stat-unit {
+            font-size: 0.5em;
+            color: #666;
+            font-weight: 400;
+        }
+
+        .chart-container {
+            background: #fff;
+            border-radius: 3px;
+            padding: 30px;
+            margin-bottom: 30px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            border-top: 4px solid #4682b4;
+        }
+
+        .chart-title {
+            font-family: 'Courier Prime', monospace;
+            font-size: 1.3em;
+            color: #2d5016;
+            margin-bottom: 20px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+        }
+
+        .chart {
+            position: relative;
+            min-height: 400px;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 80px 20px;
+            color: #666;
+            font-size: 1.2em;
+        }
+
+        .loading::before {
+            content: '⟳';
+            display: block;
+            font-size: 3em;
+            color: #4682b4;
+            margin-bottom: 20px;
+            animation: spin 1.5s linear infinite;
+        }
+
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        .error {
+            background: linear-gradient(135deg, #ffe6e6 0%, #ffd4d4 100%);
+            color: #c33;
+            padding: 25px;
+            border-radius: 3px;
+            margin: 20px 0;
+            border-left: 6px solid #c33;
+            font-weight: 500;
+        }
+
+        .tooltip {
+            position: absolute;
+            background: rgba(45, 45, 45, 0.95);
+            color: white;
+            padding: 14px 16px;
+            border-radius: 3px;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.2s;
+            font-size: 0.9em;
+            z-index: 1000;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+            font-family: 'Courier Prime', monospace;
+            min-width: 200px;
+        }
+
+        .tooltip-date {
+            font-weight: 700;
+            margin-bottom: 6px;
+            color: #5a9fd4;
+        }
+
+        .tooltip-value {
+            font-size: 1.1em;
+        }
+
+        .axis path,
+        .axis line {
+            stroke: #999;
+            stroke-width: 1;
+            shape-rendering: crispEdges;
+        }
+
+        .axis text {
+            fill: #666;
+            font-family: 'Courier Prime', monospace;
+            font-size: 11px;
+        }
+
+        .grid line {
+            stroke: #e0e0e0;
+            stroke-dasharray: 2,2;
+            stroke-width: 1;
+        }
+
+        .line-main {
+            fill: none;
+            stroke: #4682b4;
+            stroke-width: 3;
+            transition: stroke-width 0.3s;
+        }
+
+        .area-main {
+            fill: url(#areaGradient);
+            opacity: 0.3;
+        }
+
+        .stats-line {
+            stroke-dasharray: 6, 4;
+            stroke-width: 2;
+            opacity: 0.7;
+        }
+
+        .legend {
+            display: flex;
+            gap: 25px;
+            flex-wrap: wrap;
+            margin-top: 20px;
+            padding: 18px;
+            background: #f8f9f5;
+            border-radius: 2px;
+            border: 1px solid #e8dcc0;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.85em;
+            font-family: 'Courier Prime', monospace;
+            font-weight: 600;
+        }
+
+        .legend-color {
+            width: 36px;
+            height: 4px;
+            border-radius: 2px;
+        }
+
+        .legend-dash {
+            border-top: 3px dashed;
+            width: 36px;
+        }
+
+        .additional-params {
+            margin-top: 25px;
+            padding: 20px;
+            background: #f8f9f5;
+            border-radius: 2px;
+            border: 1px solid #e8dcc0;
+        }
+
+        .additional-params h3 {
+            font-family: 'Courier Prime', monospace;
+            color: #2d5016;
+            margin-bottom: 15px;
+            font-size: 1em;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+        }
+
+        .param-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+            gap: 12px;
+        }
+
+        .param-item {
+            padding: 12px;
+            background: white;
+            border-radius: 2px;
+            font-size: 0.85em;
+            cursor: help;
+            border: 2px solid transparent;
+            transition: all 0.25s ease;
+        }
+
+        .param-item:hover {
+            border-color: #4682b4;
+            background: #f0f8ff;
+            transform: translateY(-3px);
+            box-shadow: 0 4px 10px rgba(70, 130, 180, 0.2);
+        }
+
+        .param-name {
+            font-weight: 700;
+            color: #2d5016;
+            font-size: 0.9em;
+            margin-bottom: 4px;
+        }
+
+        .param-value {
+            color: #4682b4;
+            font-weight: 600;
+            font-family: 'Courier Prime', monospace;
+        }
+
+        .zoom-controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .zoom-btn {
+            padding: 8px 16px;
+            background: white;
+            color: #4682b4;
+            border: 2px solid #4682b4;
+            border-radius: 2px;
+            cursor: pointer;
+            font-family: 'Courier Prime', monospace;
+            font-size: 0.85em;
+            font-weight: 600;
+            transition: all 0.2s ease;
+        }
+
+        .zoom-btn:hover {
+            background: #4682b4;
+            color: white;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                padding: 10px;
+            }
+
+            header {
+                padding: 25px;
+            }
+
+            h1 {
+                font-size: 1.8em;
+                letter-spacing: 1.5px;
+            }
+
+            .controls {
+                padding: 20px;
+            }
+
+            .control-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .preset-buttons {
+                flex-direction: column;
+            }
+
+            .preset-btn {
+                width: 100%;
+            }
+
+            .info-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .stats-panel {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .chart {
+                min-height: 300px;
+            }
+
+            .legend {
+                flex-direction: column;
+                gap: 12px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>USGS Stream Flow Monitor</h1>
+            <p class="subtitle">Real-Time and Historical Water Data Visualization Dashboard</p>
+        </header>
+
+        <div class="controls">
+            <div class="control-section">
+                <div class="section-title">Site Selection</div>
+                <div class="control-grid">
+                    <div class="control-item">
+                        <label for="stateSelect">Select State</label>
+                        <select id="stateSelect">
+                            <option value="">Choose a state...</option>
+                        </select>
+                    </div>
+
+                    <div class="control-item">
+                        <label for="siteSelect">Select Stream Gage</label>
+                        <select id="siteSelect" disabled>
+                            <option value="">First select a state...</option>
+                        </select>
+                    </div>
+
+                    <div class="control-item">
+                        <label for="siteNumber">Or Enter Site Number</label>
+                        <input type="text" id="siteNumber" placeholder="e.g., 01646500">
+                    </div>
+                </div>
+            </div>
+
+            <div class="control-section">
+                <div class="section-title">Data Parameters</div>
+                <div class="control-grid">
+                    <div class="control-item">
+                        <label for="parameterSelect">Primary Parameter</label>
+                        <select id="parameterSelect">
+                            <option value="00060">Streamflow (CFS)</option>
+                            <option value="00065">Gage Height (ft)</option>
+                            <option value="00010">Temperature (°C)</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="control-section">
+                <div class="section-title">Date Range</div>
+                <div class="control-grid">
+                    <div class="control-item">
+                        <label>Quick Presets</label>
+                        <div class="preset-buttons">
+                            <button class="preset-btn" data-days="1">24 Hours</button>
+                            <button class="preset-btn" data-days="7">7 Days</button>
+                            <button class="preset-btn" data-days="30">30 Days</button>
+                            <button class="preset-btn" data-days="90">90 Days</button>
+                            <button class="preset-btn" data-days="365">1 Year</button>
+                        </div>
+                    </div>
+
+                    <div class="control-item">
+                        <label for="startDate">Custom Start Date</label>
+                        <input type="date" id="startDate">
+                    </div>
+
+                    <div class="control-item">
+                        <label for="endDate">Custom End Date</label>
+                        <input type="date" id="endDate">
+                    </div>
+                </div>
+            </div>
+
+            <div class="control-section">
+                <div class="section-title">Display Options</div>
+                <div class="control-grid">
+                    <div class="stats-toggle">
+                        <input type="checkbox" id="showStats" checked>
+                        <label for="showStats">Show Statistical Overlays (Mean, Min, Max)</label>
+                    </div>
+
+                    <div class="control-item">
+                        <button id="fetchData">Load Data</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="dashboard" id="dashboard">
+            <div class="info-panel" id="siteInfo" style="display: none;">
+                <h2>Station Information</h2>
+                <div class="info-grid" id="siteInfoGrid"></div>
+            </div>
+
+            <div id="statsPanel" style="display: none;"></div>
+
+            <div class="chart-container">
+                <div class="zoom-controls" id="zoomControls" style="display: none;">
+                    <button class="zoom-btn" id="resetZoom">Reset Zoom</button>
+                    <button class="zoom-btn" id="zoomIn">Zoom In</button>
+                    <button class="zoom-btn" id="zoomOut">Zoom Out</button>
+                </div>
+                <h3 class="chart-title" id="chartTitle">Data Visualization</h3>
+                <div class="chart" id="chart">
+                    <div class="loading">Loading data...</div>
+                </div>
+                <div class="legend" id="legend" style="display: none;"></div>
+            </div>
+
+            <div class="additional-params" id="additionalParams" style="display: none;">
+                <h3>Additional Available Parameters</h3>
+                <div class="param-grid" id="paramGrid"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // State codes for USGS
+        const stateCodes = {
+            'AL': '01', 'AK': '02', 'AZ': '04', 'AR': '05', 'CA': '06',
+            'CO': '08', 'CT': '09', 'DE': '10', 'FL': '12', 'GA': '13',
+            'HI': '15', 'ID': '16', 'IL': '17', 'IN': '18', 'IA': '19',
+            'KS': '20', 'KY': '21', 'LA': '22', 'ME': '23', 'MD': '24',
+            'MA': '25', 'MI': '26', 'MN': '27', 'MS': '28', 'MO': '29',
+            'MT': '30', 'NE': '31', 'NV': '32', 'NH': '33', 'NJ': '34',
+            'NM': '35', 'NY': '36', 'NC': '37', 'ND': '38', 'OH': '39',
+            'OK': '40', 'OR': '41', 'PA': '42', 'RI': '44', 'SC': '45',
+            'SD': '46', 'TN': '47', 'TX': '48', 'UT': '49', 'VT': '50',
+            'VA': '51', 'WA': '53', 'WV': '54', 'WI': '55', 'WY': '56'
+        };
+
+        const parameterNames = {
+            '00060': 'Streamflow',
+            '00065': 'Gage Height',
+            '00010': 'Temperature'
+        };
+
+        const parameterUnits = {
+            '00060': 'CFS',
+            '00065': 'ft',
+            '00010': '°C'
+        };
+
+        let currentData = null;
+        let chart = null;
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            populateStates();
+            initializeEventListeners();
+            setDefaultDates();
+        });
+
+        function populateStates() {
+            const select = document.getElementById('stateSelect');
+            Object.keys(stateCodes).sort().forEach(state => {
+                const option = document.createElement('option');
+                option.value = state;
+                option.textContent = state;
+                select.appendChild(option);
+            });
+        }
+
+        function initializeEventListeners() {
+            document.getElementById('stateSelect').addEventListener('change', loadSitesForState);
+            
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const days = parseInt(e.target.dataset.days);
+                    setPresetDates(days);
+                });
+            });
+
+            document.getElementById('fetchData').addEventListener('click', fetchData);
+
+            document.getElementById('siteNumber').addEventListener('input', (e) => {
+                if (e.target.value) {
+                    document.getElementById('stateSelect').value = '';
+                    document.getElementById('siteSelect').value = '';
+                    document.getElementById('siteSelect').disabled = true;
+                }
+            });
+
+            // Zoom controls
+            document.getElementById('resetZoom').addEventListener('click', () => {
+                if (currentData) renderChart(currentData);
+            });
+        }
+
+        function setDefaultDates() {
+            const endDate = new Date();
+            const startDate = new Date();
+            startDate.setDate(startDate.getDate() - 7);
+
+            document.getElementById('endDate').valueAsDate = endDate;
+            document.getElementById('startDate').valueAsDate = startDate;
+        }
+
+        function setPresetDates(days) {
+            const endDate = new Date();
+            const startDate = new Date();
+            startDate.setDate(startDate.getDate() - days);
+
+            document.getElementById('endDate').valueAsDate = endDate;
+            document.getElementById('startDate').valueAsDate = startDate;
+        }
+
+        async function loadSitesForState() {
+            const state = document.getElementById('stateSelect').value;
+            const siteSelect = document.getElementById('siteSelect');
+            
+            if (!state) {
+                siteSelect.disabled = true;
+                siteSelect.innerHTML = '<option value="">First select a state...</option>';
+                return;
+            }
+
+            document.getElementById('siteNumber').value = '';
+            siteSelect.disabled = true;
+            siteSelect.innerHTML = '<option value="">Loading sites...</option>';
+
+            try {
+                const stateCode = stateCodes[state];
+                const url = `https://waterservices.usgs.gov/nwis/iv/?format=json&stateCd=${state}&parameterCd=00060&siteStatus=active`;
+                
+                const response = await fetch(url);
+                const data = await response.json();
+
+                const sites = data.value.timeSeries.map(ts => ({
+                    code: ts.sourceInfo.siteCode[0].value,
+                    name: ts.sourceInfo.siteName
+                }));
+
+                // Remove duplicates
+                const uniqueSites = Array.from(new Map(sites.map(s => [s.code, s])).values());
+                uniqueSites.sort((a, b) => a.name.localeCompare(b.name));
+
+                siteSelect.innerHTML = '<option value="">Choose a gage...</option>';
+                uniqueSites.forEach(site => {
+                    const option = document.createElement('option');
+                    option.value = site.code;
+                    option.textContent = `${site.name} (${site.code})`;
+                    siteSelect.appendChild(option);
+                });
+
+                siteSelect.disabled = false;
+            } catch (error) {
+                console.error('Error loading sites:', error);
+                siteSelect.innerHTML = '<option value="">Error loading sites</option>';
+                showError('Failed to load stream gages for selected state.');
+            }
+        }
+
+        async function fetchData() {
+            const siteNumber = document.getElementById('siteNumber').value || 
+                             document.getElementById('siteSelect').value;
+            const parameterCode = document.getElementById('parameterSelect').value;
+            const startDate = document.getElementById('startDate').value;
+            const endDate = document.getElementById('endDate').value;
+
+            if (!siteNumber) {
+                showError('Please select a stream gage or enter a site number.');
+                return;
+            }
+
+            if (!startDate || !endDate) {
+                showError('Please select both start and end dates.');
+                return;
+            }
+
+            const dashboard = document.getElementById('dashboard');
+            const chart = document.getElementById('chart');
+            
+            dashboard.classList.add('active');
+            chart.innerHTML = '<div class="loading">Loading data...</div>';
+
+            document.getElementById('siteInfo').style.display = 'none';
+            document.getElementById('statsPanel').style.display = 'none';
+            document.getElementById('legend').style.display = 'none';
+            document.getElementById('additionalParams').style.display = 'none';
+            document.getElementById('zoomControls').style.display = 'none';
+
+            try {
+                const url = `https://waterservices.usgs.gov/nwis/iv/?format=json&sites=${siteNumber}&startDT=${startDate}&endDT=${endDate}&parameterCd=${parameterCode}&siteStatus=all`;
+                
+                const response = await fetch(url);
+                const data = await response.json();
+
+                if (!data.value.timeSeries || data.value.timeSeries.length === 0) {
+                    showError('No data available for the selected site, parameter, and date range.');
+                    return;
+                }
+
+                processAndDisplayData(data, parameterCode);
+            } catch (error) {
+                console.error('Error fetching data:', error);
+                showError('Failed to fetch data from USGS. Please try again.');
+            }
+        }
+
+        function processAndDisplayData(data, parameterCode) {
+            const timeSeries = data.value.timeSeries[0];
+            const siteInfo = timeSeries.sourceInfo;
+            const values = timeSeries.values[0].value;
+
+            // Display site information
+            displaySiteInfo(siteInfo);
+
+            // Process data points
+            const chartData = values.map(v => ({
+                date: new Date(v.dateTime),
+                value: parseFloat(v.value)
+            })).filter(d => !isNaN(d.value));
+
+            if (chartData.length === 0) {
+                showError('No valid data points found for the selected parameters.');
+                return;
+            }
+
+            currentData = {
+                data: chartData,
+                parameterCode: parameterCode,
+                siteName: siteInfo.siteName,
+                siteCode: siteInfo.siteCode[0].value
+            };
+
+            // Calculate and display statistics
+            if (document.getElementById('showStats').checked) {
+                displayStatistics(chartData, parameterCode);
+            }
+
+            // Render chart
+            renderChart(currentData);
+
+            // Display additional parameters
+            displayAdditionalParameters(data);
+
+            // Update chart title
+            document.getElementById('chartTitle').textContent = 
+                `${parameterNames[parameterCode]} - ${siteInfo.siteName}`;
+
+            // Show zoom controls
+            document.getElementById('zoomControls').style.display = 'flex';
+        }
+
+        function displaySiteInfo(siteInfo) {
+            const panel = document.getElementById('siteInfo');
+            const grid = document.getElementById('siteInfoGrid');
+
+            const info = {
+                'Site Number': siteInfo.siteCode[0].value,
+                'Site Name': siteInfo.siteName,
+                'Latitude': siteInfo.geoLocation.geogLocation.latitude.toFixed(6),
+                'Longitude': siteInfo.geoLocation.geogLocation.longitude.toFixed(6),
+                'County': siteInfo.siteProperty?.find(p => p.name === 'countyCd')?.value || 'N/A',
+                'HUC': siteInfo.siteProperty?.find(p => p.name === 'hucCd')?.value || 'N/A'
+            };
+
+            grid.innerHTML = Object.entries(info).map(([label, value]) => `
+                <div class="info-item">
+                    <div class="info-label">${label}</div>
+                    <div class="info-value">${value}</div>
+                </div>
+            `).join('');
+
+            panel.style.display = 'block';
+        }
+
+        function displayStatistics(data, parameterCode) {
+            const values = data.map(d => d.value);
+            const mean = d3.mean(values);
+            const min = d3.min(values);
+            const max = d3.max(values);
+            const median = d3.median(values);
+
+            const unit = parameterUnits[parameterCode];
+
+            const statsHTML = `
+                <div class="stats-panel">
+                    <div class="stat-box">
+                        <div class="stat-label">Mean</div>
+                        <div class="stat-value">${mean.toFixed(2)} <span class="stat-unit">${unit}</span></div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-label">Minimum</div>
+                        <div class="stat-value">${min.toFixed(2)} <span class="stat-unit">${unit}</span></div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-label">Maximum</div>
+                        <div class="stat-value">${max.toFixed(2)} <span class="stat-unit">${unit}</span></div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-label">Median</div>
+                        <div class="stat-value">${median.toFixed(2)} <span class="stat-unit">${unit}</span></div>
+                    </div>
+                </div>
+            `;
+
+            const panel = document.getElementById('statsPanel');
+            panel.innerHTML = statsHTML;
+            panel.style.display = 'block';
+        }
+
+        function renderChart(chartData) {
+            const container = document.getElementById('chart');
+            container.innerHTML = '';
+
+            const margin = {top: 20, right: 30, bottom: 70, left: 70};
+            const width = container.clientWidth - margin.left - margin.right;
+            const height = 450 - margin.top - margin.bottom;
+
+            const svg = d3.select('#chart')
+                .append('svg')
+                .attr('width', width + margin.left + margin.right)
+                .attr('height', height + margin.top + margin.bottom)
+                .append('g')
+                .attr('transform', `translate(${margin.left},${margin.top})`);
+
+            // Define gradient
+            const defs = svg.append('defs');
+            const gradient = defs.append('linearGradient')
+                .attr('id', 'areaGradient')
+                .attr('x1', '0%')
+                .attr('y1', '0%')
+                .attr('x2', '0%')
+                .attr('y2', '100%');
+
+            gradient.append('stop')
+                .attr('offset', '0%')
+                .attr('stop-color', '#4682b4')
+                .attr('stop-opacity', 0.6);
+
+            gradient.append('stop')
+                .attr('offset', '100%')
+                .attr('stop-color', '#4682b4')
+                .attr('stop-opacity', 0.1);
+
+            // Scales
+            const x = d3.scaleTime()
+                .domain(d3.extent(chartData.data, d => d.date))
+                .range([0, width]);
+
+            const y = d3.scaleLinear()
+                .domain([0, d3.max(chartData.data, d => d.value) * 1.1])
+                .nice()
+                .range([height, 0]);
+
+            // Grid lines
+            svg.append('g')
+                .attr('class', 'grid')
+                .call(d3.axisLeft(y)
+                    .tickSize(-width)
+                    .tickFormat('')
+                );
+
+            // Area
+            const area = d3.area()
+                .x(d => x(d.date))
+                .y0(height)
+                .y1(d => y(d.value))
+                .curve(d3.curveMonotoneX);
+
+            svg.append('path')
+                .datum(chartData.data)
+                .attr('class', 'area-main')
+                .attr('d', area);
+
+            // Line
+            const line = d3.line()
+                .x(d => x(d.date))
+                .y(d => y(d.value))
+                .curve(d3.curveMonotoneX);
+
+            svg.append('path')
+                .datum(chartData.data)
+                .attr('class', 'line-main')
+                .attr('d', line);
+
+            // Statistical lines
+            if (document.getElementById('showStats').checked) {
+                const values = chartData.data.map(d => d.value);
+                const mean = d3.mean(values);
+                const min = d3.min(values);
+                const max = d3.max(values);
+
+                // Mean line
+                svg.append('line')
+                    .attr('class', 'stats-line')
+                    .attr('x1', 0)
+                    .attr('x2', width)
+                    .attr('y1', y(mean))
+                    .attr('y2', y(mean))
+                    .attr('stroke', '#2d5016');
+
+                // Min line
+                svg.append('line')
+                    .attr('class', 'stats-line')
+                    .attr('x1', 0)
+                    .attr('x2', width)
+                    .attr('y1', y(min))
+                    .attr('y2', y(min))
+                    .attr('stroke', '#c33');
+
+                // Max line
+                svg.append('line')
+                    .attr('class', 'stats-line')
+                    .attr('x1', 0)
+                    .attr('x2', width)
+                    .attr('y1', y(max))
+                    .attr('y2', y(max))
+                    .attr('stroke', '#c33');
+
+                updateLegend(mean, min, max, chartData.parameterCode);
+            }
+
+            // Axes
+            svg.append('g')
+                .attr('class', 'axis')
+                .attr('transform', `translate(0,${height})`)
+                .call(d3.axisBottom(x)
+                    .ticks(width > 600 ? 8 : 5)
+                    .tickFormat(d3.timeFormat('%m/%d')));
+
+            svg.append('g')
+                .attr('class', 'axis')
+                .call(d3.axisLeft(y));
+
+            // Axis labels
+            svg.append('text')
+                .attr('transform', 'rotate(-90)')
+                .attr('y', 0 - margin.left + 15)
+                .attr('x', 0 - (height / 2))
+                .attr('dy', '1em')
+                .style('text-anchor', 'middle')
+                .style('font-family', 'Courier Prime, monospace')
+                .style('font-size', '12px')
+                .style('font-weight', '700')
+                .style('fill', '#666')
+                .text(`${parameterNames[chartData.parameterCode]} (${parameterUnits[chartData.parameterCode]})`);
+
+            svg.append('text')
+                .attr('transform', `translate(${width/2}, ${height + margin.bottom - 30})`)
+                .style('text-anchor', 'middle')
+                .style('font-family', 'Courier Prime, monospace')
+                .style('font-size', '12px')
+                .style('font-weight', '700')
+                .style('fill', '#666')
+                .text('Date');
+
+            // Tooltip
+            const tooltip = d3.select('body').append('div')
+                .attr('class', 'tooltip');
+
+            // Interaction overlay
+            const bisect = d3.bisector(d => d.date).left;
+
+            const focus = svg.append('g')
+                .style('display', 'none');
+
+            focus.append('circle')
+                .attr('r', 5)
+                .attr('fill', '#4682b4')
+                .attr('stroke', 'white')
+                .attr('stroke-width', 2);
+
+            svg.append('rect')
+                .attr('width', width)
+                .attr('height', height)
+                .style('fill', 'none')
+                .style('pointer-events', 'all')
+                .on('mousemove', function(event) {
+                    const [xPos] = d3.pointer(event);
+                    const x0 = x.invert(xPos);
+                    const i = bisect(chartData.data, x0, 1);
+                    const d0 = chartData.data[i - 1];
+                    const d1 = chartData.data[i];
+                    const d = x0 - d0.date > d1.date - x0 ? d1 : d0;
+
+                    focus.attr('transform', `translate(${x(d.date)},${y(d.value)})`);
+                    focus.style('display', null);
+
+                    tooltip.style('opacity', 1)
+                        .html(`
+                            <div class="tooltip-date">${d3.timeFormat('%B %d, %Y %I:%M %p')(d.date)}</div>
+                            <div class="tooltip-value">${d.value.toFixed(2)} ${parameterUnits[chartData.parameterCode]}</div>
+                        `)
+                        .style('left', (event.pageX + 15) + 'px')
+                        .style('top', (event.pageY - 15) + 'px');
+                })
+                .on('mouseout', function() {
+                    focus.style('display', 'none');
+                    tooltip.style('opacity', 0);
+                });
+
+            // Zoom functionality
+            const zoom = d3.zoom()
+                .scaleExtent([1, 10])
+                .extent([[0, 0], [width, height]])
+                .on('zoom', zoomed);
+
+            svg.call(zoom);
+
+            function zoomed(event) {
+                const newX = event.transform.rescaleX(x);
+                
+                svg.select('.axis')
+                    .call(d3.axisBottom(newX)
+                        .ticks(width > 600 ? 8 : 5)
+                        .tickFormat(d3.timeFormat('%m/%d')));
+
+                svg.select('.line-main')
+                    .attr('d', line.x(d => newX(d.date)));
+
+                svg.select('.area-main')
+                    .attr('d', area.x(d => newX(d.date)));
+            }
+
+            document.getElementById('zoomIn').onclick = () => {
+                svg.transition().call(zoom.scaleBy, 1.5);
+            };
+
+            document.getElementById('zoomOut').onclick = () => {
+                svg.transition().call(zoom.scaleBy, 0.75);
+            };
+        }
+
+        function updateLegend(mean, min, max, parameterCode) {
+            const legend = document.getElementById('legend');
+            const unit = parameterUnits[parameterCode];
+
+            legend.innerHTML = `
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #4682b4;"></div>
+                    <span>${parameterNames[parameterCode]} Values</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-dash" style="border-color: #2d5016;"></div>
+                    <span>Mean: ${mean.toFixed(2)} ${unit}</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-dash" style="border-color: #c33;"></div>
+                    <span>Min: ${min.toFixed(2)} ${unit} | Max: ${max.toFixed(2)} ${unit}</span>
+                </div>
+            `;
+
+            legend.style.display = 'flex';
+        }
+
+        function displayAdditionalParameters(data) {
+            // Extract all available parameters from the time series
+            const allParams = data.value.timeSeries.reduce((acc, ts) => {
+                const paramCode = ts.variable.variableCode[0].value;
+                const paramName = ts.variable.variableName;
+                const unit = ts.variable.unit.unitCode;
+                
+                // Get most recent value
+                const values = ts.values[0].value;
+                const latestValue = values[values.length - 1];
+
+                if (latestValue && latestValue.value !== '-999999') {
+                    acc[paramCode] = {
+                        name: paramName,
+                        value: parseFloat(latestValue.value).toFixed(2),
+                        unit: unit
+                    };
+                }
+
+                return acc;
+            }, {});
+
+            // Remove the primary parameter being displayed
+            const primaryParam = document.getElementById('parameterSelect').value;
+            delete allParams[primaryParam];
+
+            if (Object.keys(allParams).length > 0) {
+                const panel = document.getElementById('additionalParams');
+                const grid = document.getElementById('paramGrid');
+
+                grid.innerHTML = Object.entries(allParams).map(([code, info]) => `
+                    <div class="param-item" title="${info.name}">
+                        <div class="param-name">${info.name}</div>
+                        <div class="param-value">${info.value} ${info.unit}</div>
+                    </div>
+                `).join('');
+
+                panel.style.display = 'block';
+            }
+        }
+
+        function showError(message) {
+            const chart = document.getElementById('chart');
+            chart.innerHTML = `<div class="error">${message}</div>`;
+        }
+    </script>
+</body>
+</html>
