@@ -1,4 +1,4 @@
-<!-- Version 0.02 - Enhanced error handling, debugging, usage info, etc - Revised 2025-12-28 -->
+<!-- Version 0.03 - Enhancements - Revised 2025-12-28 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -200,6 +200,13 @@
 
         .preset-btn:active {
             transform: translateY(0);
+        }
+
+        .preset-btn.active {
+            background: #2d5016;
+            color: white;
+            border-color: #2d5016;
+            box-shadow: 0 2px 8px rgba(45, 80, 22, 0.4);
         }
 
         .stats-toggle {
@@ -668,9 +675,9 @@
 
                     <div class="control-item">
                         <label for="siteNumber">Or Enter Site Number</label>
-                        <input type="text" id="siteNumber" placeholder="e.g., 01646500, 01594440, 01638500">
+                        <input type="text" id="siteNumber" placeholder="e.g., 01333000, 01329490">
                         <div style="font-size: 0.75em; color: #666; margin-top: 5px; font-style: italic;">
-                            Example sites: 01646500 (Potomac River), 01594440 (Patapsco River), 03290500 (Kentucky River)
+                            Example sites: 01333000 (Green River at Williamstown), 01329490 (Batten Kill below Mill at Battenville)
                         </div>
                     </div>
                 </div>
@@ -700,7 +707,7 @@
                             <button class="preset-btn" data-days="7">7 Days</button>
                             <button class="preset-btn" data-days="30">30 Days</button>
                             <button class="preset-btn" data-days="90">90 Days</button>
-                            <button class="preset-btn" data-days="365">1 Year</button>
+                            <button class="preset-btn" data-days="180">180 Days</button>
                         </div>
                     </div>
 
@@ -811,6 +818,11 @@
             
             document.querySelectorAll('.preset-btn').forEach(btn => {
                 btn.addEventListener('click', (e) => {
+                    // Remove active class from all preset buttons
+                    document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+                    // Add active class to clicked button
+                    e.target.classList.add('active');
+                    
                     const days = parseInt(e.target.dataset.days);
                     setPresetDates(days);
                 });
@@ -824,6 +836,15 @@
                     document.getElementById('siteSelect').value = '';
                     document.getElementById('siteSelect').disabled = true;
                 }
+            });
+
+            // Remove active state from preset buttons when custom dates are changed
+            document.getElementById('startDate').addEventListener('change', () => {
+                document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+            });
+            
+            document.getElementById('endDate').addEventListener('change', () => {
+                document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
             });
 
             // Zoom controls
@@ -959,13 +980,24 @@
                 const response = await fetch(url);
                 
                 if (!response.ok) {
+                    if (response.status === 403) {
+                        throw new Error(`Access denied (403). The USGS API may be rate limiting your requests or the date range is too large. Try a smaller date range (120 days or less is recommended).`);
+                    }
                     throw new Error(`HTTP error! status: ${response.status} - ${response.statusText}`);
                 }
                 
                 const data = await response.json();
 
                 if (!data.value || !data.value.timeSeries || data.value.timeSeries.length === 0) {
-                    showError(`No data available for site ${siteNumber} with the selected parameter and date range. Try a different date range or parameter.`);
+                    const paramName = parameterNames[parameterCode];
+                    showError(`No data available for site ${siteNumber} with the selected parameter (${paramName}).<br><br>
+                        <strong>Possible reasons:</strong><br>
+                        • This parameter is not measured at this site<br>
+                        • No data exists for the selected date range<br>
+                        <br><strong>Try:</strong><br>
+                        • Selecting a different parameter (Streamflow and Gage Height are most common)<br>
+                        • Choosing a different date range<br>
+                        • Checking if the site number is correct`);
                     return;
                 }
 
