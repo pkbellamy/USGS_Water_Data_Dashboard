@@ -1,4 +1,4 @@
-<!-- Version 0.01 - Initial Build - Created 2025-12-28 -->
+<!-- Version 0.02 - Enhanced error handling, debugging, usage info, etc - Revised 2025-12-28 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -642,6 +642,10 @@
         <header>
             <h1>USGS Stream Flow Monitor</h1>
             <p class="subtitle">Real-Time and Historical Water Data Visualization Dashboard</p>
+            <div style="margin-top: 15px; padding: 12px; background: rgba(255,255,255,0.1); border-radius: 3px; font-size: 0.85em; line-height: 1.5;">
+                <strong>📍 Getting Started:</strong> Select a state to load gages, or enter a site number directly (faster). 
+                Data is fetched live from USGS servers. <strong>Note:</strong> If site loading fails, use direct site number entry.
+            </div>
         </header>
 
         <div class="controls">
@@ -664,7 +668,10 @@
 
                     <div class="control-item">
                         <label for="siteNumber">Or Enter Site Number</label>
-                        <input type="text" id="siteNumber" placeholder="e.g., 01646500">
+                        <input type="text" id="siteNumber" placeholder="e.g., 01646500, 01594440, 01638500">
+                        <div style="font-size: 0.75em; color: #666; margin-top: 5px; font-style: italic;">
+                            Example sites: 01646500 (Potomac River), 01594440 (Patapsco River), 03290500 (Kentucky River)
+                        </div>
                     </div>
                 </div>
             </div>
@@ -861,8 +868,18 @@
                 const stateCode = stateCodes[state];
                 const url = `https://waterservices.usgs.gov/nwis/iv/?format=json&stateCd=${state}&parameterCd=00060&siteStatus=active`;
                 
+                console.log('Fetching sites from:', url);
                 const response = await fetch(url);
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                
                 const data = await response.json();
+
+                if (!data.value || !data.value.timeSeries || data.value.timeSeries.length === 0) {
+                    throw new Error('No sites found for this state');
+                }
 
                 const sites = data.value.timeSeries.map(ts => ({
                     code: ts.sourceInfo.siteCode[0].value,
@@ -882,10 +899,27 @@
                 });
 
                 siteSelect.disabled = false;
+                console.log(`Loaded ${uniqueSites.length} sites for ${state}`);
             } catch (error) {
                 console.error('Error loading sites:', error);
-                siteSelect.innerHTML = '<option value="">Error loading sites</option>';
-                showError('Failed to load stream gages for selected state.');
+                siteSelect.innerHTML = '<option value="">Error loading sites - Try entering site number directly</option>';
+                
+                // Show a helpful message
+                const errorDiv = document.createElement('div');
+                errorDiv.className = 'error';
+                errorDiv.style.marginTop = '10px';
+                errorDiv.innerHTML = `
+                    <strong>Could not load sites for ${state}</strong><br>
+                    Error: ${error.message}<br><br>
+                    <strong>Solution:</strong> Enter a site number directly below, or check your internet connection and CORS settings.
+                `;
+                
+                // Remove any existing error messages
+                const existingError = document.querySelector('.controls .error');
+                if (existingError) existingError.remove();
+                
+                // Add error after the controls
+                document.querySelector('.control-section').appendChild(errorDiv);
             }
         }
 
@@ -921,18 +955,34 @@
             try {
                 const url = `https://waterservices.usgs.gov/nwis/iv/?format=json&sites=${siteNumber}&startDT=${startDate}&endDT=${endDate}&parameterCd=${parameterCode}&siteStatus=all`;
                 
+                console.log('Fetching data from:', url);
                 const response = await fetch(url);
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status} - ${response.statusText}`);
+                }
+                
                 const data = await response.json();
 
-                if (!data.value.timeSeries || data.value.timeSeries.length === 0) {
-                    showError('No data available for the selected site, parameter, and date range.');
+                if (!data.value || !data.value.timeSeries || data.value.timeSeries.length === 0) {
+                    showError(`No data available for site ${siteNumber} with the selected parameter and date range. Try a different date range or parameter.`);
                     return;
                 }
 
                 processAndDisplayData(data, parameterCode);
             } catch (error) {
                 console.error('Error fetching data:', error);
-                showError('Failed to fetch data from USGS. Please try again.');
+                let errorMsg = 'Failed to fetch data from USGS. ';
+                
+                if (error.message.includes('Failed to fetch') || error.message.includes('NetworkError')) {
+                    errorMsg += 'Check your internet connection. If the file is opened locally, make sure CORS is not blocking the request.';
+                } else if (error.message.includes('HTTP error')) {
+                    errorMsg += error.message;
+                } else {
+                    errorMsg += error.message || 'Unknown error occurred.';
+                }
+                
+                showError(errorMsg);
             }
         }
 
