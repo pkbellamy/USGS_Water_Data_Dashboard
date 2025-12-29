@@ -1,4 +1,4 @@
-<!-- Version 0.03 - Enhancements - Revised 2025-12-28 -->
+<!-- Version 0.04 - Enhancements - Revised 2025-12-28 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -651,7 +651,8 @@
             <p class="subtitle">Real-Time and Historical Water Data Visualization Dashboard</p>
             <div style="margin-top: 15px; padding: 12px; background: rgba(255,255,255,0.1); border-radius: 3px; font-size: 0.85em; line-height: 1.5;">
                 <strong>📍 Getting Started:</strong> Select a state to load gages, or enter a site number directly (faster). 
-                Data is fetched live from USGS servers. <strong>Note:</strong> If site loading fails, use direct site number entry.
+                Available parameters will be automatically detected for your selected site. 
+                <strong>Note:</strong> If site loading fails, use direct site number entry.
             </div>
         </header>
 
@@ -675,7 +676,10 @@
 
                     <div class="control-item">
                         <label for="siteNumber">Or Enter Site Number</label>
-                        <input type="text" id="siteNumber" placeholder="e.g., 01333000, 01329490">
+                        <div style="display: flex; gap: 10px;">
+                            <input type="text" id="siteNumber" placeholder="e.g., 01333000, 01329490" style="flex: 1;">
+                            <button type="button" id="detectParams" class="zoom-btn" style="padding: 12px 16px; white-space: nowrap;">Detect Params</button>
+                        </div>
                         <div style="font-size: 0.75em; color: #666; margin-top: 5px; font-style: italic;">
                             Example sites: 01333000 (Green River at Williamstown), 01329490 (Batten Kill below Mill at Battenville)
                         </div>
@@ -688,11 +692,12 @@
                 <div class="control-grid">
                     <div class="control-item">
                         <label for="parameterSelect">Primary Parameter</label>
-                        <select id="parameterSelect">
-                            <option value="00060">Streamflow (CFS)</option>
-                            <option value="00065">Gage Height (ft)</option>
-                            <option value="00010">Temperature (°C)</option>
+                        <select id="parameterSelect" disabled>
+                            <option value="">First select a site...</option>
                         </select>
+                        <div style="font-size: 0.75em; color: #666; margin-top: 5px; font-style: italic;">
+                            Parameters are automatically detected based on site availability
+                        </div>
                     </div>
                 </div>
             </div>
@@ -706,8 +711,10 @@
                             <button class="preset-btn" data-days="1">24 Hours</button>
                             <button class="preset-btn" data-days="7">7 Days</button>
                             <button class="preset-btn" data-days="30">30 Days</button>
-                            <button class="preset-btn" data-days="90">90 Days</button>
-                            <button class="preset-btn" data-days="180">180 Days</button>
+                            <button class="preset-btn" data-days="60">60 Days</button>
+                        </div>
+                        <div style="font-size: 0.75em; color: #666; margin-top: 8px; font-style: italic;">
+                            Note: Larger date ranges (>60 days) may be slow or fail due to API limits. Use custom dates for longer periods.
                         </div>
                     </div>
 
@@ -784,13 +791,40 @@
         const parameterNames = {
             '00060': 'Streamflow',
             '00065': 'Gage Height',
-            '00010': 'Temperature'
+            '00010': 'Temperature, water',
+            '00045': 'Precipitation',
+            '00400': 'pH',
+            '00095': 'Specific conductance',
+            '00300': 'Dissolved oxygen',
+            '63160': 'Stream water level elevation',
+            '72019': 'Depth to water level',
+            '00020': 'Temperature, air'
         };
 
         const parameterUnits = {
-            '00060': 'CFS',
+            '00060': 'ft³/s',
             '00065': 'ft',
-            '00010': '°C'
+            '00010': '°C',
+            '00045': 'in',
+            '00400': 'std units',
+            '00095': 'µS/cm',
+            '00300': 'mg/L',
+            '63160': 'ft',
+            '72019': 'ft',
+            '00020': '°C'
+        };
+
+        const parameterDescriptions = {
+            '00060': 'Discharge (Streamflow)',
+            '00065': 'Gage Height',
+            '00010': 'Water Temperature',
+            '00045': 'Precipitation',
+            '00400': 'pH',
+            '00095': 'Specific Conductance',
+            '00300': 'Dissolved Oxygen',
+            '63160': 'Water Level Elevation',
+            '72019': 'Depth to Water Level',
+            '00020': 'Air Temperature'
         };
 
         let currentData = null;
@@ -835,6 +869,31 @@
                     document.getElementById('stateSelect').value = '';
                     document.getElementById('siteSelect').value = '';
                     document.getElementById('siteSelect').disabled = true;
+                }
+            });
+
+            // Detect parameters when site is selected from dropdown
+            document.getElementById('siteSelect').addEventListener('change', (e) => {
+                if (e.target.value) {
+                    document.getElementById('siteNumber').value = '';
+                    detectAvailableParameters(e.target.value);
+                }
+            });
+
+            // Detect parameters when site number is entered and user leaves the field
+            document.getElementById('siteNumber').addEventListener('blur', (e) => {
+                if (e.target.value) {
+                    detectAvailableParameters(e.target.value);
+                }
+            });
+
+            // Manual detect button
+            document.getElementById('detectParams').addEventListener('click', () => {
+                const siteNumber = document.getElementById('siteNumber').value;
+                if (siteNumber) {
+                    detectAvailableParameters(siteNumber);
+                } else {
+                    alert('Please enter a site number first');
                 }
             });
 
@@ -944,6 +1003,103 @@
             }
         }
 
+        async function detectAvailableParameters(siteNumber) {
+            const paramSelect = document.getElementById('parameterSelect');
+            
+            // Show loading state
+            paramSelect.disabled = true;
+            paramSelect.innerHTML = '<option value="">Detecting available parameters...</option>';
+
+            try {
+                // Request last 7 days of data to see what parameters are available
+                const endDate = new Date().toISOString().split('T')[0];
+                const startDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+                
+                const url = `https://waterservices.usgs.gov/nwis/iv/?format=json&sites=${siteNumber}&startDT=${startDate}&endDT=${endDate}&siteStatus=all`;
+                
+                console.log('Detecting parameters from:', url);
+                const response = await fetch(url);
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                
+                const data = await response.json();
+
+                if (!data.value || !data.value.timeSeries || data.value.timeSeries.length === 0) {
+                    paramSelect.innerHTML = '<option value="">No data available for this site</option>';
+                    return;
+                }
+
+                // Extract unique parameters
+                const availableParams = new Map();
+                data.value.timeSeries.forEach(ts => {
+                    const paramCode = ts.variable.variableCode[0].value;
+                    const paramName = ts.variable.variableName;
+                    const unit = ts.variable.unit.unitCode;
+                    
+                    // Only include parameters we know about
+                    if (parameterDescriptions[paramCode]) {
+                        availableParams.set(paramCode, {
+                            name: parameterDescriptions[paramCode],
+                            unit: unit,
+                            fullName: paramName
+                        });
+                    }
+                });
+
+                if (availableParams.size === 0) {
+                    paramSelect.innerHTML = '<option value="">No recognized parameters available</option>';
+                    return;
+                }
+
+                // Populate dropdown with available parameters
+                paramSelect.innerHTML = '<option value="">Choose a parameter...</option>';
+                
+                // Sort parameters by priority (Streamflow, Gage Height, then others)
+                const priorityOrder = ['00060', '00065', '00010', '00045', '00400', '00095', '00300', '63160', '72019', '00020'];
+                const sortedParams = Array.from(availableParams.keys()).sort((a, b) => {
+                    const aIndex = priorityOrder.indexOf(a);
+                    const bIndex = priorityOrder.indexOf(b);
+                    if (aIndex === -1 && bIndex === -1) return 0;
+                    if (aIndex === -1) return 1;
+                    if (bIndex === -1) return -1;
+                    return aIndex - bIndex;
+                });
+
+                sortedParams.forEach(paramCode => {
+                    const param = availableParams.get(paramCode);
+                    const option = document.createElement('option');
+                    option.value = paramCode;
+                    option.textContent = `${param.name} (${param.unit})`;
+                    paramSelect.appendChild(option);
+                });
+
+                // Auto-select first parameter (usually Streamflow)
+                if (sortedParams.length > 0) {
+                    paramSelect.value = sortedParams[0];
+                }
+
+                paramSelect.disabled = false;
+                console.log(`Found ${availableParams.size} parameters for site ${siteNumber}`);
+
+            } catch (error) {
+                console.error('Error detecting parameters:', error);
+                paramSelect.innerHTML = '<option value="">Error detecting parameters - try manual entry</option>';
+                
+                // Fallback to common parameters
+                setTimeout(() => {
+                    paramSelect.innerHTML = `
+                        <option value="">Choose a parameter...</option>
+                        <option value="00060">Streamflow (ft³/s)</option>
+                        <option value="00065">Gage Height (ft)</option>
+                        <option value="00010">Water Temperature (°C)</option>
+                    `;
+                    paramSelect.disabled = false;
+                }, 2000);
+            }
+        }
+
         async function fetchData() {
             const siteNumber = document.getElementById('siteNumber').value || 
                              document.getElementById('siteSelect').value;
@@ -953,6 +1109,11 @@
 
             if (!siteNumber) {
                 showError('Please select a stream gage or enter a site number.');
+                return;
+            }
+
+            if (!parameterCode) {
+                showError('Please select a parameter. If none are shown, try clicking on the site selection again to detect available parameters.');
                 return;
             }
 
