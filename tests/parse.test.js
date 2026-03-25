@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseRdbPercentiles } from '../src/utils/parse.js';
+import { parseRdbPercentiles, parseSeriesFromResponse } from '../src/utils/parse.js';
 
 // Minimal valid RDB text with 2 data rows
 const VALID_RDB = [
@@ -87,5 +87,113 @@ describe('parseRdbPercentiles', () => {
             '5s\t15s\t5s\t5n\t30s\t3n\t3n\t6n\t6n\t8n\t12s\t12s\t12s\t12s',
         ].join('\n');
         expect(parseRdbPercentiles(rdbNoData)).toBeNull();
+    });
+});
+
+// ─── parseSeriesFromResponse ──────────────────────────────────────────────────
+
+function makeUsgsResponse(values, paramCode = '00060') {
+    return {
+        value: {
+            timeSeries: [{
+                variable: { variableCode: [{ value: paramCode }] },
+                sourceInfo: {
+                    siteName: 'Test Creek near Testville',
+                    siteCode: [{ value: '01234567' }],
+                    geoLocation: { geogLocation: { latitude: 39.0, longitude: -105.0 } },
+                    siteProperty: [],
+                },
+                values: [{ value: values, method: [{ methodDescription: '' }] }],
+            }],
+        },
+    };
+}
+
+function makeValue(dateTime, value, qualifiers = []) {
+    return { dateTime, value: String(value), qualifiers };
+}
+
+describe('parseSeriesFromResponse', () => {
+    it('returns a series object for valid data', () => {
+        const response = makeUsgsResponse([
+            makeValue('2024-01-01T00:00:00-05:00', 100),
+            makeValue('2024-01-01T01:00:00-05:00', 110),
+        ]);
+        const result = parseSeriesFromResponse(response, '00060', '#4682b4');
+        expect(result.siteName).toBe('Test Creek near Testville');
+        expect(result.siteCode).toBe('01234567');
+        expect(result.parameterCode).toBe('00060');
+        expect(result.color).toBe('#4682b4');
+        expect(result.data).toHaveLength(2);
+    });
+
+    it('parses date and value fields correctly', () => {
+        const response = makeUsgsResponse([
+            makeValue('2024-06-15T12:00:00-05:00', 250),
+        ]);
+        // Add second point so it doesn't throw for length=1
+        const response2 = makeUsgsResponse([
+            makeValue('2024-06-15T12:00:00-05:00', 250),
+            makeValue('2024-06-15T13:00:00-05:00', 260),
+        ]);
+        const result = parseSeriesFromResponse(response2, '00060', '#fff');
+        expect(result.data[0].value).toBe(250);
+        expect(result.data[0].date).toBeInstanceOf(Date);
+    });
+
+    it('filters out USGS_MISSING sentinel values (-999999)', () => {
+        const response = makeUsgsResponse([
+            makeValue('2024-01-01T00:00:00Z', -999999),
+            makeValue('2024-01-01T01:00:00Z', 100),
+            makeValue('2024-01-01T02:00:00Z', 110),
+        ]);
+        const result = parseSeriesFromResponse(response, '00060', '#fff');
+        expect(result.data).toHaveLength(2);
+        expect(result.data.every(d => d.value !== -999999)).toBe(true);
+    });
+
+    it('filters out NaN values', () => {
+        const response = makeUsgsResponse([
+            makeValue('2024-01-01T00:00:00Z', 'Ice'),
+            makeValue('2024-01-01T01:00:00Z', 100),
+            makeValue('2024-01-01T02:00:00Z', 110),
+        ]);
+        const result = parseSeriesFromResponse(response, '00060', '#fff');
+        expect(result.data).toHaveLength(2);
+    });
+
+    it('throws when no matching parameter series found', () => {
+        const response = makeUsgsResponse([
+            makeValue('2024-01-01T00:00:00Z', 100),
+            makeValue('2024-01-01T01:00:00Z', 110),
+        ], '00065'); // response has 00065, but we ask for 00060
+        expect(() => parseSeriesFromResponse(response, '00060', '#fff'))
+            .toThrow('No matching time series found');
+    });
+
+    it('throws when all values are filtered out', () => {
+        const response = makeUsgsResponse([
+            makeValue('2024-01-01T00:00:00Z', -999999),
+            makeValue('2024-01-01T01:00:00Z', -999999),
+        ]);
+        expect(() => parseSeriesFromResponse(response, '00060', '#fff'))
+            .toThrow('No valid data points');
+    });
+
+    it('throws when only one valid data point exists', () => {
+        const response = makeUsgsResponse([
+            makeValue('2024-01-01T00:00:00Z', 100),
+        ]);
+        expect(() => parseSeriesFromResponse(response, '00060', '#fff'))
+            .toThrow('Only one data point');
+    });
+
+    it('extracts timezone label from first dateTime', () => {
+        const response = makeUsgsResponse([
+            makeValue('2024-01-01T00:00:00-07:00', 100),
+            makeValue('2024-01-01T01:00:00-07:00', 110),
+        ]);
+        const result = parseSeriesFromResponse(response, '00060', '#fff');
+        expect(result.tzLabel).toBe('-07:00');
     });
 });

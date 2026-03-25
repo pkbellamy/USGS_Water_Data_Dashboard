@@ -1,3 +1,55 @@
+import { USGS_MISSING } from '../constants.js';
+
+/**
+ * Parse a single USGS IV API response into a series object.
+ * Throws an Error with a user-facing message if the data is unusable.
+ *
+ * @param {object} data          — parsed USGS JSON response
+ * @param {string} parameterCode — e.g. '00060'
+ * @param {string} color         — hex color string for this series
+ * @returns {{ data, parameterCode, siteName, siteCode, tzLabel, color }}
+ */
+export function parseSeriesFromResponse(data, parameterCode, color) {
+    const allMatchingSeries = data.value.timeSeries.filter(
+        ts => ts.variable.variableCode[0].value === parameterCode
+    );
+
+    if (allMatchingSeries.length === 0) {
+        throw new Error('No matching time series found for the selected parameter.');
+    }
+
+    const timeSeries = allMatchingSeries[0];
+    const siteInfo   = timeSeries.sourceInfo;
+    const values     = timeSeries.values?.[0]?.value ?? [];
+
+    const tzMatch = values[0]?.dateTime?.match(/([+-]\d{2}:\d{2}|Z)$/);
+    const tzLabel = tzMatch ? tzMatch[1] : '';
+
+    const chartData = values
+        .map(v => ({
+            date:       new Date(v.dateTime),
+            value:      parseFloat(v.value),
+            qualifiers: v.qualifiers || [],
+        }))
+        .filter(d => !isNaN(d.value) && d.value !== USGS_MISSING);
+
+    if (chartData.length === 0) {
+        throw new Error('No valid data points found for the selected parameters.');
+    }
+    if (chartData.length === 1) {
+        throw new Error('Only one data point found for the selected range. Please widen the date range.');
+    }
+
+    return {
+        data: chartData,
+        parameterCode,
+        siteName: siteInfo.siteName,
+        siteCode: siteInfo.siteCode[0].value,
+        tzLabel,
+        color,
+    };
+}
+
 /**
  * Parse a USGS Statistics Service RDB response into a Map keyed by "MM-DD".
  * Each value is { P10, P25, P75, P90 }.
