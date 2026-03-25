@@ -1,8 +1,8 @@
 # USGS Stream Flow Monitor
 
-A self-contained, single-file browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Services API](https://waterservices.usgs.gov/).
+A browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Services API](https://waterservices.usgs.gov/).
 
-**Current version:** 0.19 (2026-03-25)
+**Current version:** 0.20 (2026-03-25)
 
 ---
 
@@ -52,37 +52,33 @@ git push
 
 ## Requirements
 
+- **Node.js 18+** and **npm** (for the Vite dev server and build)
 - A modern browser with JavaScript enabled — Chrome 80+, Firefox 75+, Safari 14+, or Edge 80+
-- An internet connection to fetch data from the USGS API (the app itself runs offline; map tile CDNs, if used in future versions, would also require connectivity)
-- No installation, build tools, or runtime dependencies
+- An internet connection to fetch data from the USGS API (and to load Google Fonts / Leaflet map tiles)
 
 ---
 
 ## Quick Start
 
-### Option 1 — Open directly in a browser
-
-Double-click `usgs-streamflow-dashboard.html`, or drag it into an open browser tab. Works immediately on most browsers.
-
-> **CORS caveat:** Some browsers block cross-origin requests from `file://` URLs. If the state → gage dropdown fails to populate, use Option 2 below or enter a site number directly in the **Direct Site Entry** field (e.g. `01333000`).
-
-### Option 2 — Serve from a local HTTP server (recommended)
-
-Any of the following work from the project directory:
+### Development
 
 ```bash
-# Python (built-in, no install required)
-python3 -m http.server 8000
-# → open http://localhost:8000/usgs-streamflow-dashboard.html
-
-# Node.js (via npx, no global install required)
-npx serve .
-# → open the URL printed in the terminal
-
-# VS Code — install the "Live Server" extension, right-click the file → Open with Live Server
+npm install        # install dependencies (first time only)
+npm run dev        # start Vite dev server → http://localhost:5173
 ```
 
-Serving over HTTP avoids all `file://` CORS restrictions and is the most reliable way to run the app.
+### Production build
+
+```bash
+npm run build      # outputs optimised bundle to dist/
+npm run preview    # serve the dist/ build locally to verify
+```
+
+### Run tests
+
+```bash
+npm test           # Vitest unit test suite (43 tests across utils and parse modules)
+```
 
 ---
 
@@ -171,17 +167,18 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 
 | Library | Version | How loaded | Purpose |
 |---------|---------|------------|---------|
-| [D3.js](https://d3js.org/) | v7.9.0 | Bundled inline | Charts, scales, axes, zoom |
-| [Google Fonts](https://fonts.google.com/) | — | CDN (display only) | Courier Prime, Public Sans |
+| [D3.js](https://d3js.org/) | v7+ | npm (bundled by Vite) | Charts, scales, axes, zoom |
+| [Leaflet](https://leafletjs.com/) | 1.9.4 | CDN (lazy, on first map open) | Mini-map popover |
+| [Google Fonts](https://fonts.google.com/) | — | CDN (display only) | Inter, Courier Prime |
 
-> The dashboard works fully offline. Google Fonts are cosmetic — if unavailable, the browser falls back to system monospace/sans-serif fonts.
+> Google Fonts and Leaflet are cosmetic / on-demand. If unavailable, the browser falls back to system fonts and the mini-map button shows an error — all other features work normally.
 
 ---
 
 ## Troubleshooting
 
 **State → gage dropdown is empty or fails to load**
-The browser is blocking cross-origin requests from a `file://` URL. Serve the file over HTTP instead — see [Quick Start Option 2](#option-2--serve-from-a-local-http-server-recommended).
+Make sure you are running the app via `npm run dev` (or `npm run build && npm run preview`) rather than opening the HTML file directly. The USGS site service occasionally has transient availability issues — try again in a few seconds.
 
 **"No data found" for a site and parameter**
 Not every site measures every parameter. Use **Detect Params** after entering a site number to see what is actually available at that site, then select from the populated dropdown.
@@ -207,6 +204,17 @@ No known issues.
 ---
 
 ## Changelog
+
+### 0.20 — 2026-03-25 — Modular architecture + sidebar layout (refactor)
+
+- Refactored: Migrated from a single monolithic HTML file (~2,800 lines) to a Vite-based project with ES modules
+- New layout: fixed resizable sidebar (left) for all controls; main panel (right) for chart, stats, site info — single-viewport, no vertical scrolling to find controls
+- Extracted modules: `src/constants.js`, `src/utils/{format,stats,parse}.js`, `src/api/{usgs,storage}.js`, `src/ui/{chart,stats,controls,series,map}.js`, `src/main.js`
+- Added: Vitest unit test suite (43 tests) covering format utilities, stats utilities, and USGS response parsing
+- Added: D3 v7 installed via npm (tree-shaken by Vite) instead of bundled inline
+- Sidebar: collapsible (toggle button) and resizable (drag handle)
+- The original `usgs-streamflow-dashboard.html` is preserved in the repo root for reference
+- All v0.19 features are fully preserved in the modular version
 
 ### 0.19 — 2026-03-25 — Percentile axis fix, Show Bands toggle, and map features
 
@@ -377,6 +385,7 @@ No known issues.
 | ✅ Done | 0.19 | Percentile axis fix (C1+C2) — bands clip to data range; Show Bands toggle added |
 | ✅ Done | 0.19 | Map B1 — "View on map ↗" external link in Station Information |
 | ✅ Done | 0.19 | Map B2 — inline mini-map popover (Leaflet, lazy-loaded) with gage marker |
+| ✅ Done | 0.20 | Refactor — Vite modules, Vitest tests, sidebar/main-panel layout |
 | Planned | — | Map B3+ — state gage browse map (clickable markers populate site field) |
 
 ### Deferred / future ideas
