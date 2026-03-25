@@ -6,11 +6,69 @@ A self-contained, single-file browser dashboard for exploring real-time and hist
 
 ---
 
-## Usage
+## Deployment
 
-Open `usgs-streamflow-dashboard.html` directly in a browser — no server, no build step, no installation required.
+For production hosting options (GitHub Pages, Netlify, AWS S3 + CloudFront), custom domain setup, CI/CD, and security headers, see **[DEPLOYMENT.md](DEPLOYMENT.md)**.
 
-> **Note:** Some browsers restrict cross-origin requests from `file://` URLs, which can prevent the state → gage dropdown from populating. If this happens, use the **direct site number entry** field instead (see examples below), or serve the file from a local HTTP server (e.g., `python3 -m http.server`).
+---
+
+## Requirements
+
+- A modern browser with JavaScript enabled — Chrome 80+, Firefox 75+, Safari 14+, or Edge 80+
+- An internet connection to fetch data from the USGS API (the app itself runs offline; map tile CDNs, if used in future versions, would also require connectivity)
+- No installation, build tools, or runtime dependencies
+
+---
+
+## Quick Start
+
+### Option 1 — Open directly in a browser
+
+Double-click `usgs-streamflow-dashboard.html`, or drag it into an open browser tab. Works immediately on most browsers.
+
+> **CORS caveat:** Some browsers block cross-origin requests from `file://` URLs. If the state → gage dropdown fails to populate, use Option 2 below or enter a site number directly in the **Direct Site Entry** field (e.g. `01333000`).
+
+### Option 2 — Serve from a local HTTP server (recommended)
+
+Any of the following work from the project directory:
+
+```bash
+# Python (built-in, no install required)
+python3 -m http.server 8000
+# → open http://localhost:8000/usgs-streamflow-dashboard.html
+
+# Node.js (via npx, no global install required)
+npx serve .
+# → open the URL printed in the terminal
+
+# VS Code — install the "Live Server" extension, right-click the file → Open with Live Server
+```
+
+Serving over HTTP avoids all `file://` CORS restrictions and is the most reliable way to run the app.
+
+---
+
+## Configuration
+
+The app has no configuration file. All settings are controlled through the UI and automatically persisted in the browser's `localStorage` under the key `usgs_dashboard_settings`.
+
+**What is saved automatically:**
+- Site number
+- Selected parameter
+- Start and end dates
+- Full comparison series configuration (site, parameter, color for each added series)
+
+**To reset all saved settings:**
+
+Open your browser's developer tools and run:
+```javascript
+localStorage.removeItem('usgs_dashboard_settings');
+```
+Then reload the page. Alternatively, open the app in a private/incognito window to start with a clean state without affecting your saved settings.
+
+**Hardcoded limits (not configurable via UI):**
+- Maximum 4 simultaneous comparison series
+- 30-second fetch timeout per request
 
 ---
 
@@ -79,6 +137,28 @@ Open `usgs-streamflow-dashboard.html` directly in a browser — no server, no bu
 | [Google Fonts](https://fonts.google.com/) | — | CDN (display only) | Courier Prime, Public Sans |
 
 > The dashboard works fully offline. Google Fonts are cosmetic — if unavailable, the browser falls back to system monospace/sans-serif fonts.
+
+---
+
+## Troubleshooting
+
+**State → gage dropdown is empty or fails to load**
+The browser is blocking cross-origin requests from a `file://` URL. Serve the file over HTTP instead — see [Quick Start Option 2](#option-2--serve-from-a-local-http-server-recommended).
+
+**"No data found" for a site and parameter**
+Not every site measures every parameter. Use **Detect Params** after entering a site number to see what is actually available at that site, then select from the populated dropdown.
+
+**Fetch timed out**
+Requests time out after 30 seconds. Large date ranges (> 60 days) return a high volume of data and are most likely to hit this limit. Try a shorter date range, or retry — USGS API availability can vary.
+
+**Partial data in comparison mode**
+If one series in a comparison fails to load, the others are still rendered and the failed series is flagged with an inline warning. A **Retry** button re-runs all series.
+
+**Chart looks wrong after zooming**
+Click **Reset Zoom** in the toolbar to return to the full data view.
+
+**Settings not saving between reloads**
+The app uses `localStorage`. Private/incognito browsing mode disables `localStorage` — settings will not persist across tabs or reloads in that mode.
 
 ---
 
@@ -241,12 +321,13 @@ No known issues.
 
 ---
 
-## Data Source
+## Data Sources
 
-All data is fetched live from the **USGS Instantaneous Values (IV) Service**:
+All data is fetched live from the USGS Water Services API. No data is stored or proxied — requests go directly from the browser to USGS.
 
-```
-https://waterservices.usgs.gov/nwis/iv/
-```
+| Endpoint | Purpose |
+|----------|---------|
+| `https://waterservices.usgs.gov/nwis/iv/` | Instantaneous values — timeseries data for chart and export |
+| `https://waterservices.usgs.gov/nwis/site/` | Site metadata — gage enumeration by state, parameter detection, site info (name, lat/lon, county, HUC) |
 
 See the [USGS Water Services documentation](https://waterservices.usgs.gov/docs/) for API details and terms of use.
