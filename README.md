@@ -232,6 +232,13 @@ No known issues.
 | ✅ Done | 0.15 | UX polish — Retry button, tooltip gaps, `isMultiSeries()` helper, timeout constant |
 | ✅ Done | 0.16 | Bug fix — chart expanding wider than container when zoomed |
 
+### Deferred / future ideas
+
+| Priority | Item |
+|----------|------|
+| Low | Refactor `fetchData()` — currently ~199 lines; worth splitting into smaller functions, but deferred due to regression risk |
+| Low | Undo for comparison series removal — clicking × removes instantly; low value since re-adding is trivial |
+
 ---
 
 ## Data Source
