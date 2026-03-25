@@ -1,1 +1,57 @@
-// All named constants. Populated in Stage 2.
+// ─── Parameter metadata ───────────────────────────────────────────────────────
+export const PARAMETERS = {
+    '00060': { name: 'Streamflow',                   unit: 'ft³/s',     label: 'Discharge (Streamflow)'  },
+    '00065': { name: 'Gage Height',                  unit: 'ft',        label: 'Gage Height'             },
+    '00010': { name: 'Temperature, water',           unit: '°C',        label: 'Water Temperature'       },
+    '00045': { name: 'Precipitation',                unit: 'in',        label: 'Precipitation'           },
+    '00400': { name: 'pH',                           unit: 'std units', label: 'pH'                      },
+    '00095': { name: 'Specific conductance',         unit: 'µS/cm',     label: 'Specific Conductance'    },
+    '00300': { name: 'Dissolved oxygen',             unit: 'mg/L',      label: 'Dissolved Oxygen'        },
+    '63160': { name: 'Stream water level elevation', unit: 'ft',        label: 'Water Level Elevation'   },
+    '72019': { name: 'Depth to water level',         unit: 'ft',        label: 'Depth to Water Level'    },
+    '00020': { name: 'Temperature, air',             unit: '°C',        label: 'Air Temperature'         },
+};
+
+export function getParamName(code)  { return PARAMETERS[code]?.name  || `Parameter ${code}`; }
+export function getParamUnit(code)  { return PARAMETERS[code]?.unit  || ''; }
+export function getParamLabel(code) { return PARAMETERS[code]?.label || `Parameter ${code}`; }
+
+// ─── Qualifier codes ──────────────────────────────────────────────────────────
+export const QUALIFIER_CODES = {
+    'P':   { short: 'Provisional',          long: 'Provisional — not yet reviewed or approved, subject to revision' },
+    'A':   { short: 'Approved',             long: null },
+    'e':   { short: 'Estimated',            long: 'Some values are estimated' },
+    'Ice': { short: 'Ice affected',         long: 'Ice-affected measurements present' },
+    'Eqp': { short: 'Equip. malfunction',   long: 'Equipment malfunction periods present' },
+    'Bkw': { short: 'Backwater',            long: 'Backwater-affected measurements present' },
+    'Rat': { short: 'Rating in development',long: 'Ratings being developed or adjusted' },
+};
+
+// ─── US state names ───────────────────────────────────────────────────────────
+export const STATE_NAMES = {
+    'AL': 'Alabama',        'AK': 'Alaska',         'AZ': 'Arizona',
+    'AR': 'Arkansas',       'CA': 'California',     'CO': 'Colorado',
+    'CT': 'Connecticut',    'DE': 'Delaware',       'FL': 'Florida',
+    'GA': 'Georgia',        'HI': 'Hawaii',         'ID': 'Idaho',
+    'IL': 'Illinois',       'IN': 'Indiana',        'IA': 'Iowa',
+    'KS': 'Kansas',         'KY': 'Kentucky',       'LA': 'Louisiana',
+    'ME': 'Maine',          'MD': 'Maryland',       'MA': 'Massachusetts',
+    'MI': 'Michigan',       'MN': 'Minnesota',      'MS': 'Mississippi',
+    'MO': 'Missouri',       'MT': 'Montana',        'NE': 'Nebraska',
+    'NV': 'Nevada',         'NH': 'New Hampshire',  'NJ': 'New Jersey',
+    'NM': 'New Mexico',     'NY': 'New York',       'NC': 'North Carolina',
+    'ND': 'North Dakota',   'OH': 'Ohio',           'OK': 'Oklahoma',
+    'OR': 'Oregon',         'PA': 'Pennsylvania',   'RI': 'Rhode Island',
+    'SC': 'South Carolina', 'SD': 'South Dakota',   'TN': 'Tennessee',
+    'TX': 'Texas',          'UT': 'Utah',           'VT': 'Vermont',
+    'VA': 'Virginia',       'WA': 'Washington',     'WV': 'West Virginia',
+    'WI': 'Wisconsin',      'WY': 'Wyoming',
+};
+
+// ─── App-wide constants ───────────────────────────────────────────────────────
+// USGS uses -999999 as a sentinel value for missing/unavailable data
+export const USGS_MISSING     = -999999;
+export const SERIES_COLORS    = ['#4682b4', '#e07b39', '#3a7d44', '#c0392b'];
+export const FETCH_TIMEOUT_MS = 30_000;
+export const STORAGE_KEY      = 'usgs_dashboard_settings';
+export const MAX_SERIES       = 4;

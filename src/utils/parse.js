@@ -1,1 +1,47 @@
-// parseRdbPercentiles, parseSeriesFromResponse. Populated in Stage 2.
+/**
+ * Parse a USGS Statistics Service RDB response into a Map keyed by "MM-DD".
+ * Each value is { P10, P25, P75, P90 }.
+ * Returns null if the response is empty, missing required columns, or has no usable rows.
+ *
+ * Note: P10/P90 fall back to P25/P75 when absent (some sites only report inner percentiles).
+ */
+export function parseRdbPercentiles(text) {
+    const lines = text.split('\n').filter(l => !l.startsWith('#') && l.trim() !== '');
+    if (lines.length < 3) return null;
+
+    const headers  = lines[0].split('\t');
+    // lines[1] is the RDB format/type row — skip it
+    const monthIdx = headers.indexOf('month_nu');
+    const dayIdx   = headers.indexOf('day_nu');
+    const p10Idx   = headers.indexOf('p10_va');
+    const p25Idx   = headers.indexOf('p25_va');
+    const p75Idx   = headers.indexOf('p75_va');
+    const p90Idx   = headers.indexOf('p90_va');
+
+    if ([monthIdx, dayIdx, p10Idx, p25Idx, p75Idx, p90Idx].some(i => i === -1)) return null;
+
+    const result = new Map();
+    for (const line of lines.slice(2)) {
+        const cols  = line.split('\t');
+        const month = cols[monthIdx]?.padStart(2, '0');
+        const day   = cols[dayIdx]?.padStart(2, '0');
+        if (!month || !day) continue;
+
+        const P10 = parseFloat(cols[p10Idx]);
+        const P25 = parseFloat(cols[p25Idx]);
+        const P75 = parseFloat(cols[p75Idx]);
+        const P90 = parseFloat(cols[p90Idx]);
+
+        // P25 and P75 are required (define the normal range)
+        if (isNaN(P25) || isNaN(P75)) continue;
+
+        result.set(`${month}-${day}`, {
+            P10: isNaN(P10) ? P25 : P10,
+            P25,
+            P75,
+            P90: isNaN(P90) ? P75 : P90,
+        });
+    }
+
+    return result.size > 0 ? result : null;
+}
