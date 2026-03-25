@@ -1,0 +1,245 @@
+# USGS Stream Flow Monitor
+
+A self-contained, single-file browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Services API](https://waterservices.usgs.gov/).
+
+**Current version:** 0.16 (2026-03-24)
+
+---
+
+## Usage
+
+Open `usgs-streamflow-dashboard.html` directly in a browser — no server, no build step, no installation required.
+
+> **Note:** Some browsers restrict cross-origin requests from `file://` URLs, which can prevent the state → gage dropdown from populating. If this happens, use the **direct site number entry** field instead (see examples below), or serve the file from a local HTTP server (e.g., `python3 -m http.server`).
+
+---
+
+## Features
+
+### Site Selection
+- **State → Gage cascade:** Select a US state to load all active streamflow gages, then pick a specific gage from the dropdown.
+- **Direct site entry:** Type a USGS site number directly (e.g., `01333000`, `01329490`) and click **Detect Params** to discover what data is available.
+
+### Parameters Supported
+| Code | Parameter | Unit |
+|------|-----------|------|
+| 00060 | Streamflow / Discharge | ft³/s |
+| 00065 | Gage Height | ft |
+| 00010 | Water Temperature | °C |
+| 00045 | Precipitation | in |
+| 00400 | pH | std units |
+| 00095 | Specific Conductance | µS/cm |
+| 00300 | Dissolved Oxygen | mg/L |
+| 63160 | Stream Water Level Elevation | ft |
+| 72019 | Depth to Water Level | ft |
+| 00020 | Air Temperature | °C |
+
+### Date Range
+- Quick presets: **24 Hours**, **7 Days**, **30 Days**, **60 Days**
+- Custom start/end date pickers
+
+### Chart
+- Area + line chart with smooth curves (D3.js v7.9.0, bundled inline)
+- Interactive hover tooltip with date/time, value, timezone, and data qualifiers
+- Mouse and touch support — drag, scroll-wheel zoom, pinch-to-zoom, tap tooltip
+- Zoom In / Zoom Out / Reset buttons
+- Toggleable statistical overlay lines (mean, min, max)
+- Data quality qualifier banner (provisional, estimated, ice-affected, etc.)
+
+### Comparison Mode
+- **+ Add Series** button adds up to 3 additional series (4 total)
+- Each series has its own site number, parameter, and color swatch
+- Supports **multi-parameter** (same site, different params) and **multi-site** (same param, different sites) comparisons
+- Multi-series chart uses lines only (no area fill), with a distinct color per series: blue, orange, green, red
+- **Dual Y-axes** when series have different units (e.g. ft³/s vs °C)
+- Tooltip shows all series values stacked at the hovered time
+- All series share the same date range; fetched in parallel
+
+### Export
+- **Export CSV** — site, parameter, datetime (with timezone), value, unit, qualifiers; in comparison mode a `series` column identifies each series
+- **Export JSON** — structured payload with site metadata, parameter metadata, and records array; in comparison mode a top-level array of series objects
+- Filenames auto-generated from site number, parameter code, and date range (appends `_comparison` in multi-series mode)
+- Entirely client-side — no data leaves the browser
+
+### Panels
+- **Stats:** Mean, minimum, maximum, median for the selected period
+- **Site Info:** Site number, name, lat/lon, county, HUC code
+- **Additional Parameters:** Latest readings for all other parameters available at the same site
+
+### Persistence
+- Last-used site number, parameter, date range, and full comparison series config are saved to `localStorage` and restored on reload
+
+---
+
+## Dependencies
+
+| Library | Version | How loaded | Purpose |
+|---------|---------|------------|---------|
+| [D3.js](https://d3js.org/) | v7.9.0 | Bundled inline | Charts, scales, axes, zoom |
+| [Google Fonts](https://fonts.google.com/) | — | CDN (display only) | Courier Prime, Public Sans |
+
+> The dashboard works fully offline. Google Fonts are cosmetic — if unavailable, the browser falls back to system monospace/sans-serif fonts.
+
+---
+
+## Known Issues
+
+No known issues.
+
+---
+
+## Changelog
+
+### 0.16 — 2026-03-24 — Bug fixes: zoom width overflow and tooltip accuracy
+
+- Fixed: Chart was growing wider than its container when zoomed in — zoomed data paths extended to off-screen x-coordinates and painted beyond the chart area; resolved with a proper SVG `<clipPath>` that constrains all data paths (area fill, lines, focus dots) to the chart rectangle. Axes and grid lines sit outside the clipped group and are unaffected.
+- Fixed: Hover tooltip and focus dot snapped to wrong data points when zoomed — the `mousemove` handler was inverting cursor position against the original (unzoomed) x scale instead of the active zoomed scale; resolved by maintaining a `currentX` variable that is updated to the rescaled x scale on every zoom event.
+
+### 0.15 — 2026-03-24 — UX polish and code quality pass
+
+- Fixed: Multi-series tooltip now shows a greyed-out "no data" row per series when hovering over a date gap, instead of silently omitting the series
+- Fixed: Fetch errors now show a **Retry** button that re-runs the load — covers both the timeout and general failure paths
+- Fixed: Disabled "Add Series" button now has a tooltip explaining the 4-series cap
+- Refactored: `isMultiSeries()` helper added; replaces all scattered `currentData.length > 1` boolean checks
+- Refactored: `FETCH_TIMEOUT_MS` named constant replaces the `30000` magic number
+
+### 0.14 — 2026-03-24 — Bug fixes (code review pass)
+
+- Fixed: `Promise.allSettled()` replaces `Promise.all()` for parallel series fetches — partial failures now render successful series and show an inline warning for failed ones, instead of aborting everything
+- Fixed: Right Y-axis label code guarded with `seriesArray.length > 1` to prevent unsafe array access when a series is dropped due to partial fetch failure
+
+### 0.13 — 2026-03-24 — Multi-series comparison view
+
+- Added: **+ Add Series** button below the parameter controls; up to 3 additional series (4 total), each with its own site number input, parameter dropdown, color swatch, and × remove button
+- Added: All series are fetched in parallel (`Promise.all`) on Load Data
+- Added: Multi-series chart renders lines only (no area fill); single-series mode is unchanged
+- Added: Color palette — `#4682b4` (blue), `#e07b39` (orange), `#3a7d44` (green), `#c0392b` (red)
+- Added: Dual Y-axes when series have different units; tooltip shows all series values stacked at the hovered time
+- Added: Colored legend entry per series (site name + parameter name) in multi-series mode
+- Changed: Stats panel hidden in multi-series mode
+- Changed: CSV export adds a `series` column in multi-series mode; JSON export outputs a top-level array of series objects
+- Changed: `localStorage` saves and restores the full comparison series config
+- Changed: Export filename appends `_comparison` suffix in multi-series mode
+
+### 0.12 — 2026-03-24 — Code cleanup (simplify pass)
+
+- Removed: Dead `stateCodes` object (FIPS code map, never referenced)
+- Fixed: Zoom button listeners (`zoomIn`, `zoomOut`) were re-added to the DOM on every `renderChart()` call, accumulating duplicates — moved to `initializeEventListeners()` via a `currentZoom` module variable
+- Refactored: Two qualifier metadata objects (`qualifierLabels` + `qualifierShort`) consolidated into a single `QUALIFIER_CODES` object with `short`/`long` fields and accessor pattern; eliminates risk of adding a code to one map and forgetting the other
+- Refactored: `restoreSettings()` now returns the parsed settings object (or `null`) instead of a boolean — eliminates the second `localStorage.getItem` / `JSON.parse` call in `DOMContentLoaded`
+- Refactored: `saveSettings()` now uses cached form element references via `getFormEls()` instead of querying the DOM on every call
+- Refactored: Two near-identical `startDate`/`endDate` change listeners unified into a single `forEach` loop
+
+### 0.11 — 2026-03-24 — D3 bundled inline
+
+- Changed: D3 v7.9.0 (279KB minified) is now inlined directly in the HTML instead of loaded from the CDN
+- Dashboard now works fully offline after first save — no internet connection required at all
+- Total file size: ~345KB
+- CDN tag (`https://d3js.org/d3.v7.min.js`) removed; Google Fonts still loaded from CDN (display only, not functional)
+
+### 0.10 — 2026-03-24 — Touch support
+
+- Added: `touchmove` handler mirrors `mousemove` — same bisector lookup and tooltip positioning using `event.touches[0]`
+- Added: `touchend` / `touchcancel` dismiss the tooltip and focus dot, matching `mouseout` behaviour
+- Added: Two-finger touch guard — pinch-to-zoom passes through to D3's native zoom handler unblocked
+- Added: `touch-action: none` on the chart container so the browser doesn't intercept touch gestures before D3 sees them
+
+### 0.09 — 2026-03-24 — CSV / JSON data export
+
+- Added: **Export CSV** and **Export JSON** buttons in the chart toolbar, visible when data is loaded
+- Filename is auto-generated from site number, parameter code, and date range (e.g. `usgs_01333000_00060_2026-03-17_2026-03-24.csv`)
+- CSV includes: site number, site name, parameter code/name, datetime (with timezone), value, unit, qualifiers
+- JSON includes a structured payload: site metadata, parameter metadata, timezone, and an array of `{datetime, value, qualifiers}` records
+- Export is entirely client-side via `URL.createObjectURL` — no data leaves the browser
+
+### 0.08 — 2026-03-24 — localStorage persistence
+
+- Added: Site number, parameter, start date, and end date are saved to `localStorage` on every change
+- Added: Settings are restored automatically on page load — site number triggers `detectAvailableParameters()` and the saved parameter is re-selected once the dropdown populates
+- Added: Preset date buttons also trigger a settings save
+- Graceful: All `localStorage` calls are wrapped in `try/catch` — works silently in private browsing or when storage is full
+
+### 0.07 — 2026-03-24 — Bug fix
+
+- Fixed: State-load error message now appends to the Site Selection section via `closest('.control-section')` instead of always targeting the first section on the page
+
+### 0.06 — 2026-03-24 — Bug fixes (code review pass 2)
+
+**Security**
+- Fixed: `showError()` now escapes its message before writing to `innerHTML`
+
+**Correctness**
+- Fixed: `ts.values[0].value` guarded with optional chaining + `?? []` in both `processAndDisplayData` and `displayAdditionalParameters` — prevents crash on malformed API responses
+- Fixed: Single-point datasets now return a clear error message instead of rendering a broken zero-width chart
+- Fixed: `alert()` in "Detect Params" handler replaced with inline `showError()`
+
+**Robustness**
+- Fixed: Start/end date order is now validated before fetch; reversed range shows an inline error
+- Fixed: 30-second fetch timeout added — auto-aborts with a friendly message; cleared in `finally` on success or error
+
+**Code quality**
+- Refactored: Three separate parameter metadata maps (`parameterNames`, `parameterUnits`, `parameterDescriptions`) consolidated into a single `PARAMETERS` object with `getParamName()`, `getParamUnit()`, and `getParamLabel()` helpers
+- Fixed: USGS missing-data sentinel `-999999` replaced with named constant `USGS_MISSING`
+- Fixed: Zoom buttons now use `addEventListener` consistently with all other handlers
+- Fixed: Redundant `d3.select('#chart')` inside `renderChart` replaced with existing `container` reference
+
+**UX**
+- Added: API timestamp timezone offset (e.g. `-05:00`) now shown in the hover tooltip
+- Added: `<noscript>` fallback message for browsers with JavaScript disabled
+
+### 0.05 — 2026-03-24 — Bug fixes
+
+- Fixed: Tooltip no longer crashes at the right chart edge — bisector off-by-one guarded with `d1 &&` check
+- Fixed: Y-axis domain now derived from actual data extent with 10% padding; zero baseline preserved only when data is non-negative
+- Fixed: "Load Data" button is disabled for the duration of a fetch and re-enabled in `finally`
+- Fixed: Unknown parameter codes now render as `"Parameter XXXXX"` instead of `"undefined"` in chart title, axis label, tooltip, and legend
+- Removed: Dead global `let chart = null`
+
+### 0.04 — 2026-03-24 — Design review and fixes
+
+**API & data correctness**
+- Fixed: Site listing now uses the `/nwis/site/?format=rdb` metadata endpoint instead of the IV data endpoint — faster, complete across all parameter types, no redundant data transfer
+- Fixed: USGS `-999999` missing-data sentinel is now filtered out before charting (previously passed `!isNaN()` and rendered as a massive negative spike)
+- Fixed: `timeSeries` entries are now filtered to match the requested parameter code instead of blindly taking index `[0]`; a notice is shown if multiple series exist for the same parameter
+
+**Chart behaviour**
+- Fixed: Tooltip `<div>` no longer accumulates in the DOM across multiple renders
+- Fixed: Zoom handler now creates fresh D3 generators per zoom event instead of mutating the shared `line`/`area` instances
+- Fixed: "Show Statistical Overlays" checkbox now updates the chart immediately on toggle rather than only taking effect on the next data load
+- Fixed: `AbortController` added to `fetchData` — clicking Load Data cancels any in-flight request before starting a new one
+
+**Data quality**
+- Added: Data quality qualifier banner — if the dataset contains provisional (`P`), estimated (`e`), ice-affected, or other flagged readings, a notice appears below the chart title
+- Added: Qualifier labels (e.g., "Provisional", "Estimated") shown per data point in the hover tooltip
+
+**UI**
+- Fixed: State dropdown now shows full state names ("Alabama (AL)") sorted alphabetically, instead of 2-letter abbreviations
+- Fixed: All API-sourced content inserted into `innerHTML` is now HTML-escaped via a shared `escapeHtml()` helper
+
+---
+
+## Roadmap / Ideas
+
+| Status | Version | Feature |
+|--------|---------|---------|
+| ✅ Done | 0.08 | Persist settings across page reloads (localStorage) |
+| ✅ Done | 0.09 | CSV / JSON data export |
+| ✅ Done | 0.10 | Touch support for chart zoom and tooltip (mobile) |
+| ✅ Done | 0.11 | Bundle D3 locally to remove CDN dependency |
+| ✅ Done | 0.12 | Code cleanup — zoom listener leak, qualifier maps, localStorage, form caching |
+| ✅ Done | 0.13 | Multi-site / multi-parameter comparison view (dual Y-axes) |
+| ✅ Done | 0.14 | Bug fixes — partial fetch failure handling, Y-axis bounds guard |
+| ✅ Done | 0.15 | UX polish — Retry button, tooltip gaps, `isMultiSeries()` helper, timeout constant |
+| ✅ Done | 0.16 | Bug fix — chart expanding wider than container when zoomed |
+
+---
+
+## Data Source
+
+All data is fetched live from the **USGS Instantaneous Values (IV) Service**:
+
+```
+https://waterservices.usgs.gov/nwis/iv/
+```
+
+See the [USGS Water Services documentation](https://waterservices.usgs.gov/docs/) for API details and terms of use.
