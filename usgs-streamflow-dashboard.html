@@ -913,6 +913,7 @@
                         <div style="font-size: 0.75em; color: #666; margin-top: 5px; font-style: italic;">
                             Parameters are automatically detected based on site availability
                         </div>
+                        <div id="paramRestoreNotice" style="display:none; font-size: 0.75em; color: #b45309; margin-top: 5px;"></div>
                     </div>
                 </div>
                 <div id="comparisonSeriesContainer"></div>
@@ -1161,7 +1162,7 @@
         let comparisonSeries = [];
 
         // Historical percentile data from USGS Statistics Service (A2).
-        // null = not yet fetched | false = fetched, no data available | Map = data ready
+        // null = not yet fetched | false = fetched, no data available | 'error' = fetch failed | Map = data ready
         let currentPercentileData = null;
 
         // Cached references to frequently-queried form elements
@@ -1240,6 +1241,11 @@
                     getFormEls();
                     if ([...elParamSelect.options].some(o => o.value === saved.parameterCode)) {
                         elParamSelect.value = saved.parameterCode;
+                    } else {
+                        const paramName = getParamName(saved.parameterCode);
+                        const notice = document.getElementById('paramRestoreNotice');
+                        notice.textContent = `Saved parameter "${paramName}" is not available at this site. A different parameter has been selected.`;
+                        notice.style.display = 'block';
                     }
                 }
             }
@@ -1274,7 +1280,10 @@
             });
 
             document.getElementById('fetchData').addEventListener('click', fetchData);
-            document.getElementById('parameterSelect').addEventListener('change', saveSettings);
+            document.getElementById('parameterSelect').addEventListener('change', () => {
+                document.getElementById('paramRestoreNotice').style.display = 'none';
+                saveSettings();
+            });
 
             document.getElementById('siteNumber').addEventListener('input', (e) => {
                 if (e.target.value) {
@@ -1850,7 +1859,7 @@
                     const pc = currentData[0].parameterCode;
                     fetchPercentileStats(sc, pc).then(stats => {
                         if (currentData !== dataSnapshot || isMultiSeries()) return;
-                        currentPercentileData = stats || false; // false = fetched, no data
+                        currentPercentileData = stats ?? false; // false = fetched, no data; 'error' = fetch failed
                         if (document.getElementById('showStats').checked) {
                             displayStatistics(currentData[0].data, currentData[0].parameterCode);
                         }
@@ -2107,7 +2116,7 @@
         }
 
         // Fetch historical daily percentile stats from USGS Statistics Service.
-        // Returns a parsed Map or null on any error/no-data.
+        // Returns a parsed Map on success, null if no data exists, or 'error' on network/server failure.
         async function fetchPercentileStats(siteCode, paramCode) {
             const url = `https://waterservices.usgs.gov/nwis/stat/?format=rdb` +
                         `&sites=${encodeURIComponent(siteCode)}` +
@@ -2117,10 +2126,10 @@
             const tid = setTimeout(() => ctrl.abort(), 15000);
             try {
                 const resp = await fetch(url, { signal: ctrl.signal });
-                if (!resp.ok) return null;
+                if (!resp.ok) return 'error';
                 return parseRdbPercentiles(await resp.text());
             } catch {
-                return null;
+                return 'error';
             } finally {
                 clearTimeout(tid);
             }
@@ -2141,7 +2150,13 @@
 
             // A2: condition label vs. historical percentiles (if available)
             let conditionHTML = '';
-            if (currentPercentileData === false) {
+            if (currentPercentileData === 'error') {
+                conditionHTML = `
+                    <div class="stat-box">
+                        <div class="stat-label">Condition</div>
+                        <div class="stat-value" style="font-size:0.8em;color:#b45309;">Historical data<br>unavailable — retry</div>
+                    </div>`;
+            } else if (currentPercentileData === false) {
                 conditionHTML = `
                     <div class="stat-box">
                         <div class="stat-label">Condition</div>
@@ -2552,7 +2567,7 @@
                         const i0 = bisect(refSeries.data, x0, 1);
                         const rd0 = refSeries.data[i0 - 1];
                         const rd1 = refSeries.data[i0];
-                        const rd = rd1 && (x0 - rd0.date > rd1.date - rd0.date) ? rd1 : (rd0 || rd1);
+                        const rd = !rd0 ? rd1 : !rd1 ? rd0 : (x0 - rd0.date > rd1.date - x0) ? rd1 : rd0;
                         if (!rd) return;
 
                         tooltip.style('opacity', 1)
