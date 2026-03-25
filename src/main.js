@@ -1,4 +1,404 @@
-// Entry point — wires all modules together.
-// Populated in Stage 4.
+import { loadSettings, saveSettings } from './api/storage.js';
+import { fetchSiteTimeSeries, fetchPercentileStats } from './api/usgs.js';
+import { parseSeriesFromResponse } from './utils/parse.js';
+import { SERIES_COLORS, FETCH_TIMEOUT_MS, STORAGE_KEY, getParamName, getParamUnit } from './constants.js';
+import { escapeHtml } from './utils/format.js';
 
-console.log('USGS Water Dashboard — Stage 1 scaffold');
+import { renderChart, zoomIn, zoomOut } from './ui/chart.js';
+import {
+    showError, displayStatistics, displaySiteInfo,
+    displayQualifierNotice, displayAdditionalParameters,
+} from './ui/stats.js';
+import { openMiniMap, closeMiniMap } from './ui/map.js';
+import {
+    getComparisonSeries, clearComparisonSeries,
+    addComparisonSeriesRow, refreshAddSeriesBtn,
+} from './ui/series.js';
+import {
+    populateStates, setDefaultDates, detectAvailableParameters,
+    initializeEventListeners,
+} from './ui/controls.js';
+
+// ── Global runtime state ──────────────────────────────────────────────────────
+let currentData           = null;  // Array of series | null
+let currentPercentileData = null;  // null | false | 'error' | Map<"MM-DD", {P10..P90}>
+let fetchController       = null;  // AbortController for in-flight requests
+
+// ── Settings helpers ──────────────────────────────────────────────────────────
+
+function doSaveSettings() {
+    saveSettings({
+        siteNumber:    document.getElementById('siteNumber').value,
+        parameterCode: document.getElementById('parameterSelect').value,
+        startDate:     document.getElementById('startDate').value,
+        endDate:       document.getElementById('endDate').value,
+        seriesConfig:  getComparisonSeries().slice(),
+    });
+}
+
+// ── Export helpers ────────────────────────────────────────────────────────────
+
+function buildExportFilename(ext) {
+    const s0    = currentData[0];
+    const start = s0.data[0].date.toISOString().slice(0, 10);
+    const end   = s0.data[s0.data.length - 1].date.toISOString().slice(0, 10);
+    const sfx   = currentData.length > 1 ? '_comparison' : '';
+    return `usgs_${s0.siteCode}_${s0.parameterCode}_${start}_${end}${sfx}.${ext}`;
+}
+
+function triggerDownload(content, filename, mimeType) {
+    const url = URL.createObjectURL(new Blob([content], { type: mimeType }));
+    const a   = Object.assign(document.createElement('a'), { href: url, download: filename });
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
+function exportCSV() {
+    if (!currentData) return;
+    const isMulti = currentData.length > 1;
+    const rows = ['series,site_number,site_name,parameter_code,parameter_name,datetime,value,unit,qualifiers'];
+    currentData.forEach(s => {
+        const seriesLabel = isMulti
+            ? `"${(s.siteName + ' — ' + getParamName(s.parameterCode)).replace(/"/g, '""')}"`
+            : `"${s.siteName.replace(/"/g, '""')}"`;
+        s.data.forEach(d => {
+            const dt    = d.date.toISOString().replace('T', ' ').slice(0, 19);
+            const quals = (d.qualifiers || []).join(' ');
+            rows.push(`${seriesLabel},${s.siteCode},"${s.siteName.replace(/"/g, '""')}",${s.parameterCode},"${getParamName(s.parameterCode).replace(/"/g, '""')}",${dt},${d.value},${getParamUnit(s.parameterCode)},${quals}`);
+        });
+    });
+    triggerDownload(rows.join('\n'), buildExportFilename('csv'), 'text/csv');
+}
+
+function exportJSON() {
+    if (!currentData) return;
+    const toRecord = d => ({ datetime: d.date.toISOString(), value: d.value, qualifiers: d.qualifiers || [] });
+    const toSeries = s => ({
+        site:      { number: s.siteCode, name: s.siteName },
+        parameter: { code: s.parameterCode, name: getParamName(s.parameterCode), unit: getParamUnit(s.parameterCode) },
+        timezone:  s.tzLabel || null,
+        records:   s.data.map(toRecord),
+    });
+    const payload = currentData.length > 1 ? currentData.map(toSeries) : toSeries(currentData[0]);
+    triggerDownload(JSON.stringify(payload, null, 2), buildExportFilename('json'), 'application/json');
+}
+
+// ── Fetch & error helpers ─────────────────────────────────────────────────────
+
+function appendRetryBtn() {
+    const errEl = document.getElementById('chart').querySelector('.error');
+    if (!errEl) return;
+    const btn = Object.assign(document.createElement('button'), { textContent: 'Retry' });
+    btn.style.cssText = 'margin-top:8px;padding:4px 14px;cursor:pointer;';
+    btn.addEventListener('click', fetchData, { once: true });
+    errEl.appendChild(btn);
+}
+
+// ── Main data fetch orchestrator ──────────────────────────────────────────────
+
+async function fetchData() {
+    const siteNumber    = document.getElementById('siteNumber').value.trim()
+                       || document.getElementById('siteSelect').value;
+    const parameterCode = document.getElementById('parameterSelect').value;
+    const startDate     = document.getElementById('startDate').value;
+    const endDate       = document.getElementById('endDate').value;
+
+    if (!siteNumber)   { showError('Please select a stream gage or enter a site number.'); return; }
+    if (!parameterCode){ showError('Please select a parameter.'); return; }
+    if (!startDate || !endDate) { showError('Please select both start and end dates.'); return; }
+    if (new Date(startDate) > new Date(endDate)) { showError('Start date must be before end date.'); return; }
+
+    const series = getComparisonSeries();
+    for (let i = 0; i < series.length; i++) {
+        if (!series[i].siteNumber?.trim()) {
+            showError(`Series ${i + 2}: please enter a site number.`);
+            return;
+        }
+    }
+
+    // Reset A2 data before each new fetch
+    currentPercentileData = null;
+
+    if (fetchController) fetchController.abort();
+    fetchController = new AbortController();
+    let fetchTimedOut = false;
+    const tid = setTimeout(() => { fetchTimedOut = true; fetchController.abort(); }, FETCH_TIMEOUT_MS);
+
+    const fetchBtn = document.getElementById('fetchData');
+    fetchBtn.disabled = true;
+
+    // Reset UI to loading state
+    document.getElementById('chart').innerHTML = '<div class="loading">Loading data…</div>';
+    ['siteInfo', 'statsPanel', 'legend', 'additionalParams', 'zoomControls',
+     'multipleSeriesNotice', 'qualifierNotice'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+    });
+
+    try {
+        const allRequests = [
+            { siteNumber, parameterCode, colorIdx: 0 },
+            ...series.map((s, i) => ({ siteNumber: s.siteNumber.trim(), parameterCode: s.paramCode, colorIdx: i + 1 })),
+        ];
+
+        const settled = await Promise.allSettled(
+            allRequests.map(req =>
+                fetchSiteTimeSeries(req.siteNumber, req.parameterCode, startDate, endDate, fetchController.signal))
+        );
+
+        const results = [], failedSeries = [];
+        settled.forEach((r, i) => {
+            if (r.status === 'fulfilled') results.push({ idx: i, data: r.value });
+            else failedSeries.push({ idx: i, reason: r.reason });
+        });
+
+        if (results.length === 0) throw new Error('All series failed to load.');
+
+        // Parse each fulfilled result
+        const parsedSeries = [];
+        for (const { idx, data } of results) {
+            const { siteNumber: sn, parameterCode: pc, colorIdx } = allRequests[idx];
+
+            if (!data.value?.timeSeries?.length) {
+                showError(
+                    `No data available for site ${escapeHtml(sn)} with parameter ${getParamName(pc)}.<br><br>` +
+                    'Possible reasons: parameter not measured at this site, no data for the date range, or incorrect site number.'
+                );
+                return;
+            }
+
+            let parsed;
+            try {
+                parsed = parseSeriesFromResponse(data, pc, SERIES_COLORS[colorIdx]);
+            } catch (e) {
+                showError(escapeHtml(e.message));
+                return;
+            }
+            parsedSeries.push({ parsed, apiData: data, isPrimary: idx === 0 });
+        }
+
+        // Warn about any series that failed (without aborting)
+        if (failedSeries.length > 0) {
+            const descs = failedSeries.map(f => {
+                const req = allRequests[f.idx];
+                return `${escapeHtml(req.siteNumber)} / ${getParamName(req.parameterCode)}`;
+            });
+            const noticeEl = document.getElementById('multipleSeriesNotice');
+            noticeEl.className = 'info-notice';
+            noticeEl.innerHTML = `<strong>Warning:</strong> Could not load: ${descs.join('; ')}. Displaying available series only.`;
+            noticeEl.style.display = 'block';
+        }
+
+        currentData    = parsedSeries.map(s => s.parsed);
+        const isMulti  = currentData.length > 1;
+
+        // Multiple-method notice (single-series only, no other failures shown)
+        if (!isMulti && failedSeries.length === 0) {
+            const primaryApi     = parsedSeries[0].apiData;
+            const allMatchingSeries = primaryApi.value.timeSeries.filter(
+                ts => ts.variable.variableCode[0].value === parameterCode
+            );
+            if (allMatchingSeries.length > 1) {
+                const descs = allMatchingSeries.map((ts, j) => {
+                    const method = ts.values[0]?.method?.[0]?.methodDescription?.trim();
+                    return `${j + 1}. ${escapeHtml(method || ts.variable.variableName)}`;
+                });
+                const noticeEl = document.getElementById('multipleSeriesNotice');
+                noticeEl.className = 'info-notice';
+                noticeEl.innerHTML = `<strong>Multiple series found (${allMatchingSeries.length}).</strong> Displaying first. Others: ${descs.slice(1).join(', ')}.`;
+                noticeEl.style.display = 'block';
+            }
+        }
+
+        // Site info (primary series)
+        const primaryTs = parsedSeries[0].apiData.value.timeSeries.find(
+            ts => ts.variable.variableCode[0].value === parameterCode
+        );
+        if (primaryTs) displaySiteInfo(primaryTs.sourceInfo);
+
+        // Qualifier notice
+        displayQualifierNotice(currentData[0].data);
+
+        // Statistics (single-series only)
+        if (!isMulti && document.getElementById('showStats').checked) {
+            displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
+        } else if (isMulti) {
+            document.getElementById('statsPanel').style.display = 'none';
+        }
+
+        // Chart
+        renderChart(currentData, currentPercentileData);
+
+        // Additional parameters (single-series only)
+        if (!isMulti) {
+            displayAdditionalParameters(parsedSeries[0].apiData, parameterCode);
+        } else {
+            document.getElementById('additionalParams').style.display = 'none';
+        }
+
+        // Chart title
+        document.getElementById('chartTitle').textContent = isMulti
+            ? 'Comparison'
+            : `${getParamName(parameterCode)} — ${currentData[0].siteName}`;
+
+        document.getElementById('zoomControls').style.display = 'flex';
+        doSaveSettings();
+
+        // A2: Fetch percentile stats asynchronously (single-series only)
+        if (!isMulti) {
+            const snapshot  = currentData;
+            const siteCode  = currentData[0].siteCode;
+            const paramCode = currentData[0].parameterCode;
+            fetchPercentileStats(siteCode, paramCode).then(stats => {
+                // Bail if data has changed since this fetch started
+                if (currentData !== snapshot || currentData.length > 1) return;
+                currentPercentileData = stats ?? false;
+                if (document.getElementById('showStats').checked) {
+                    displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
+                }
+                if (stats) renderChart(currentData, currentPercentileData);
+            });
+        }
+
+    } catch (error) {
+        if (error.name === 'AbortError') {
+            if (fetchTimedOut) {
+                showError('Request timed out after 30 seconds. Try a smaller date range or check your connection.');
+                appendRetryBtn();
+            }
+            // Otherwise superseded by a newer request — stay silent
+            return;
+        }
+
+        let msg = 'Failed to fetch data from USGS. ';
+        if (error.message.includes('Failed to fetch') || error.message.includes('NetworkError')) {
+            msg += 'Check your internet connection.';
+        } else {
+            msg += escapeHtml(error.message);
+        }
+        showError(msg);
+        appendRetryBtn();
+
+    } finally {
+        clearTimeout(tid);
+        fetchBtn.disabled = false;
+    }
+}
+
+// ── Sidebar resize ────────────────────────────────────────────────────────────
+
+function initSidebarResize() {
+    const resizer = document.getElementById('sidebar-resizer');
+    const sidebar = document.getElementById('sidebar');
+    let startX, startWidth;
+
+    resizer.addEventListener('mousedown', e => {
+        startX     = e.clientX;
+        startWidth = sidebar.offsetWidth;
+        resizer.classList.add('resizing');
+        document.body.style.cursor    = 'col-resize';
+        document.body.style.userSelect = 'none';
+    });
+
+    document.addEventListener('mousemove', e => {
+        if (!resizer.classList.contains('resizing')) return;
+        const newWidth = startWidth + (e.clientX - startX);
+        const min = parseInt(getComputedStyle(sidebar).minWidth) || 200;
+        const max = parseInt(getComputedStyle(sidebar).maxWidth) || 600;
+        sidebar.style.width = `${Math.min(max, Math.max(min, newWidth))}px`;
+    });
+
+    document.addEventListener('mouseup', () => {
+        resizer.classList.remove('resizing');
+        document.body.style.cursor    = '';
+        document.body.style.userSelect = '';
+    });
+}
+
+// ── Sidebar collapse ──────────────────────────────────────────────────────────
+
+function initSidebarCollapse() {
+    document.getElementById('sidebar-collapse-btn').addEventListener('click', () => {
+        document.getElementById('sidebar').classList.toggle('collapsed');
+    });
+}
+
+// ── Main panel event wiring ───────────────────────────────────────────────────
+
+function initMainPanelEvents() {
+    document.getElementById('fetchData').addEventListener('click', fetchData);
+
+    document.getElementById('resetZoom').addEventListener('click', () => {
+        if (currentData) renderChart(currentData, currentPercentileData);
+    });
+
+    document.getElementById('zoomIn').addEventListener('click', zoomIn);
+    document.getElementById('zoomOut').addEventListener('click', zoomOut);
+
+    document.getElementById('exportCSV').addEventListener('click', exportCSV);
+    document.getElementById('exportJSON').addEventListener('click', exportJSON);
+
+    document.getElementById('showStats').addEventListener('change', () => {
+        if (!currentData) return;
+        const isMulti = currentData.length > 1;
+        if (document.getElementById('showStats').checked && !isMulti) {
+            displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
+        } else {
+            document.getElementById('statsPanel').style.display = 'none';
+            document.getElementById('legend').style.display = 'none';
+        }
+        renderChart(currentData, currentPercentileData);
+    });
+
+    document.getElementById('showBands').addEventListener('change', () => {
+        if (!currentData) return;
+        renderChart(currentData, currentPercentileData);
+        if (currentData.length === 1 && document.getElementById('showStats').checked) {
+            displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
+        }
+    });
+}
+
+// ── App initialization ────────────────────────────────────────────────────────
+
+async function init() {
+    initSidebarResize();
+    initSidebarCollapse();
+    populateStates();
+    setDefaultDates();
+
+    // Wire sidebar controls (passes doSaveSettings callback)
+    initializeEventListeners({ onSaveSettings: doSaveSettings });
+
+    // Wire main panel controls
+    initMainPanelEvents();
+
+    // Restore saved settings
+    const saved = loadSettings();
+    if (saved?.siteNumber) {
+        document.getElementById('siteNumber').value = saved.siteNumber;
+        if (saved.startDate) document.getElementById('startDate').value = saved.startDate;
+        if (saved.endDate)   document.getElementById('endDate').value   = saved.endDate;
+
+        if (Array.isArray(saved.seriesConfig) && saved.seriesConfig.length > 0) {
+            clearComparisonSeries();
+            saved.seriesConfig.forEach(s => addComparisonSeriesRow(s.siteNumber, s.paramCode, doSaveSettings));
+            refreshAddSeriesBtn();
+        }
+
+        // Detect params, then restore the saved parameter selection
+        await detectAvailableParameters(saved.siteNumber);
+
+        if (saved.parameterCode) {
+            const sel = document.getElementById('parameterSelect');
+            if (sel.querySelector(`option[value="${saved.parameterCode}"]`)) {
+                sel.value = saved.parameterCode;
+                const notice = document.getElementById('paramRestoreNotice');
+                notice.textContent  = `Restored: ${getParamName(saved.parameterCode)}`;
+                notice.style.display = 'block';
+            }
+        }
+    }
+}
+
+document.addEventListener('DOMContentLoaded', init);

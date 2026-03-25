@@ -1,1 +1,360 @@
-// renderChart, zoom handling. Populated in Stage 4.
+import * as d3 from 'd3';
+import { QUALIFIER_CODES, getParamName, getParamUnit } from '../constants.js';
+import { buildPercentileBandData } from '../utils/stats.js';
+import { escapeHtml } from '../utils/format.js';
+import { updateLegend } from './stats.js';
+
+// ── Module-level zoom state (reset on each renderChart call) ──────────────────
+let _zoom    = null;  // d3.zoom behavior
+let _currentX = null; // current (possibly zoomed) x scale
+
+// ── Zoom controls ─────────────────────────────────────────────────────────────
+
+export function zoomIn() {
+    if (_zoom) d3.select('#chart svg').transition().call(_zoom.scaleBy, 1.5);
+}
+
+export function zoomOut() {
+    if (_zoom) d3.select('#chart svg').transition().call(_zoom.scaleBy, 0.75);
+}
+
+// ── Main chart renderer ───────────────────────────────────────────────────────
+
+/**
+ * Render the D3 chart into #chart.
+ * @param {Array} seriesArray         — array of {data, parameterCode, siteName, siteCode, tzLabel, color}
+ * @param {*}     currentPercentileData — null | false | 'error' | Map<"MM-DD", {P10,P25,P75,P90}>
+ */
+export function renderChart(seriesArray, currentPercentileData) {
+    const isMulti = seriesArray.length > 1;
+
+    const container = document.getElementById('chart');
+    container.innerHTML = '';
+
+    // Dual-Y axis when primary and comparison series have different units
+    const unit0      = getParamUnit(seriesArray[0].parameterCode);
+    const needsDualY = isMulti && seriesArray.slice(1).some(s => getParamUnit(s.parameterCode) !== unit0);
+
+    const margin = { top: 20, right: needsDualY ? 70 : 30, bottom: 70, left: 70 };
+    const width  = container.clientWidth - margin.left - margin.right;
+    const height = 420 - margin.top - margin.bottom;
+
+    const svgEl = d3.select(container)
+        .append('svg')
+        .attr('width',  width  + margin.left + margin.right)
+        .attr('height', height + margin.top  + margin.bottom);
+
+    // Clip rect for zoom
+    svgEl.append('defs')
+        .append('clipPath')
+        .attr('id', 'chart-clip')
+        .append('rect')
+        .attr('width', width)
+        .attr('height', height);
+
+    const svg   = svgEl.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
+    const dataG = svg.append('g').attr('clip-path', 'url(#chart-clip)');
+
+    // ── X scale (shared across all series) ───────────────────────────────────
+    const allDates = seriesArray.flatMap(s => s.data.map(d => d.date));
+    const x = d3.scaleTime().domain(d3.extent(allDates)).range([0, width]);
+    _currentX = x;
+
+    // ── Y scale helper ────────────────────────────────────────────────────────
+    function makeYScale(dataPoints) {
+        const vals = dataPoints.map(d => d.value);
+        const yMin = d3.min(vals);
+        const yMax = d3.max(vals);
+        const pad  = (yMax - yMin) * 0.1 || Math.abs(yMax) * 0.1 || 1;
+        // Don't drop below zero if all values are non-negative
+        const lower = yMin - pad < 0 && yMin >= 0 ? 0 : yMin - pad;
+        return d3.scaleLinear().domain([lower, yMax + pad]).nice().range([height, 0]);
+    }
+
+    // ── Y scales ─────────────────────────────────────────────────────────────
+    const leftData = needsDualY ? seriesArray[0].data : seriesArray.flatMap(s => s.data);
+    const y        = makeYScale(leftData);
+    const yRight   = needsDualY ? makeYScale(seriesArray.slice(1).flatMap(s => s.data)) : null;
+
+    const yForSeries = seriesArray.map((_, i) => (needsDualY && i > 0) ? yRight : y);
+
+    // ── Percentile band data (single-series only) ─────────────────────────────
+    let pctBandData = null;
+    if (!isMulti && currentPercentileData && currentPercentileData !== 'error' && currentPercentileData !== false) {
+        const [xStart, xEnd] = d3.extent(allDates);
+        pctBandData = buildPercentileBandData(xStart, xEnd, currentPercentileData);
+    }
+
+    // ── Area gradient (single-series) ─────────────────────────────────────────
+    if (!isMulti) {
+        const grad = svgEl.select('defs').append('linearGradient')
+            .attr('id', 'areaGradient')
+            .attr('x1', '0%').attr('y1', '0%').attr('x2', '0%').attr('y2', '100%');
+        grad.append('stop').attr('offset', '0%')
+            .attr('stop-color', seriesArray[0].color).attr('stop-opacity', 0.6);
+        grad.append('stop').attr('offset', '100%')
+            .attr('stop-color', seriesArray[0].color).attr('stop-opacity', 0.1);
+    }
+
+    // ── Grid lines ────────────────────────────────────────────────────────────
+    svg.append('g').attr('class', 'grid')
+        .call(d3.axisLeft(y).tickSize(-width).tickFormat(''));
+
+    // ── Percentile bands ──────────────────────────────────────────────────────
+    const showBands = document.getElementById('showBands').checked;
+    if (pctBandData?.length && showBands) {
+        const bandArea = d3.area().x(d => x(d.date)).curve(d3.curveMonotoneX);
+        // Outer bands: P10–P25 and P75–P90
+        dataG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-outer')
+            .attr('d', bandArea.y0(d => y(d.P10)).y1(d => y(d.P25)));
+        dataG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-outer')
+            .attr('d', bandArea.y0(d => y(d.P75)).y1(d => y(d.P90)));
+        // Normal range: P25–P75
+        dataG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-normal')
+            .attr('d', bandArea.y0(d => y(d.P25)).y1(d => y(d.P75)));
+    }
+
+    // ── Draw series ───────────────────────────────────────────────────────────
+    seriesArray.forEach((s, i) => {
+        const ys = yForSeries[i];
+        const lineGen = d3.line()
+            .x(d => x(d.date))
+            .y(d => ys(d.value))
+            .curve(d3.curveMonotoneX);
+
+        if (!isMulti) {
+            const areaGen = d3.area()
+                .x(d => x(d.date)).y0(height).y1(d => ys(d.value))
+                .curve(d3.curveMonotoneX);
+            dataG.append('path').datum(s.data).attr('class', 'area-main').attr('d', areaGen);
+            dataG.append('path').datum(s.data).attr('class', 'line-main').attr('d', lineGen);
+        } else {
+            dataG.append('path').datum(s.data)
+                .attr('class', `line-series line-series-${i}`)
+                .attr('fill', 'none')
+                .attr('stroke', s.color)
+                .attr('stroke-width', 2.5)
+                .attr('d', lineGen);
+        }
+    });
+
+    // ── Statistical reference lines (single-series, showStats checked) ────────
+    const showStats = document.getElementById('showStats').checked;
+    if (!isMulti && showStats) {
+        const vals   = seriesArray[0].data.map(d => d.value);
+        const mean   = d3.mean(vals);
+        const minVal = d3.min(vals);
+        const maxVal = d3.max(vals);
+
+        [[mean, '#2d5016'], [minVal, '#c33'], [maxVal, '#c33']].forEach(([v, color]) => {
+            svg.append('line').attr('class', 'stats-line')
+                .attr('x1', 0).attr('x2', width)
+                .attr('y1', y(v)).attr('y2', y(v))
+                .attr('stroke', color);
+        });
+
+        updateLegend(mean, minVal, maxVal, seriesArray[0].parameterCode, currentPercentileData);
+    }
+
+    // ── Multi-series legend ───────────────────────────────────────────────────
+    if (isMulti) {
+        const legend = document.getElementById('legend');
+        legend.innerHTML = seriesArray.map(s => `
+            <div class="legend-item">
+                <div class="legend-color" style="background:${s.color};"></div>
+                <span>${escapeHtml(s.siteName)} — ${escapeHtml(getParamName(s.parameterCode))}</span>
+            </div>`).join('');
+        legend.style.display = 'flex';
+    }
+
+    // ── X axis ───────────────────────────────────────────────────────────────
+    svg.append('g').attr('class', 'axis')
+        .attr('transform', `translate(0,${height})`)
+        .call(d3.axisBottom(x)
+            .ticks(width > 600 ? 8 : 5)
+            .tickFormat(d3.timeFormat('%m/%d')));
+
+    // ── Left Y axis ───────────────────────────────────────────────────────────
+    svg.append('g').attr('class', 'axis axis-left').call(d3.axisLeft(y));
+
+    // ── Right Y axis (dual-Y) ─────────────────────────────────────────────────
+    if (needsDualY) {
+        svg.append('g').attr('class', 'axis axis-right')
+            .attr('transform', `translate(${width},0)`)
+            .call(d3.axisRight(yRight));
+
+        const rightParamCode = seriesArray[1].parameterCode;
+        svg.append('text')
+            .attr('transform', 'rotate(90)')
+            .attr('y', -(width + margin.right - 15))
+            .attr('x', height / 2)
+            .attr('dy', '1em')
+            .style('text-anchor', 'middle')
+            .style('font-family', 'Courier Prime, monospace')
+            .style('font-size', '12px')
+            .style('fill', '#666')
+            .text(`${getParamName(rightParamCode)} (${getParamUnit(rightParamCode)})`);
+    }
+
+    // ── Axis labels ───────────────────────────────────────────────────────────
+    const leftLabel = (isMulti && !needsDualY)
+        ? unit0
+        : `${getParamName(seriesArray[0].parameterCode)} (${unit0})`;
+
+    svg.append('text')
+        .attr('transform', 'rotate(-90)')
+        .attr('y', 0 - margin.left + 15)
+        .attr('x', 0 - (height / 2))
+        .attr('dy', '1em')
+        .style('text-anchor', 'middle')
+        .style('font-family', 'Courier Prime, monospace')
+        .style('font-size', '12px')
+        .style('fill', '#666')
+        .text(leftLabel);
+
+    svg.append('text')
+        .attr('transform', `translate(${width / 2},${height + margin.bottom - 28})`)
+        .style('text-anchor', 'middle')
+        .style('font-family', 'Courier Prime, monospace')
+        .style('font-size', '12px')
+        .style('fill', '#666')
+        .text('Date');
+
+    // ── Tooltip ───────────────────────────────────────────────────────────────
+    d3.select('body').selectAll('.tooltip').remove();
+    const tooltip = d3.select('body').append('div').attr('class', 'tooltip');
+    const bisect  = d3.bisector(d => d.date).left;
+
+    const focusGroups = seriesArray.map(s => {
+        const g = dataG.append('g').style('display', 'none');
+        g.append('circle').attr('r', 5)
+            .attr('fill', s.color).attr('stroke', 'white').attr('stroke-width', 2);
+        return g;
+    });
+
+    svg.append('rect')
+        .attr('width', width).attr('height', height)
+        .style('fill', 'none').style('pointer-events', 'all')
+        .on('mousemove touchmove', function(event) {
+            if (event.touches?.length > 1) return;
+            event.preventDefault();
+            const [xPos]  = d3.pointer(event);
+            const x0      = _currentX.invert(xPos);
+            const pageX   = event.touches ? event.touches[0].pageX : event.pageX;
+            const pageY   = event.touches ? event.touches[0].pageY : event.pageY;
+
+            if (!isMulti) {
+                const s  = seriesArray[0];
+                const ys = y;
+                const i  = bisect(s.data, x0, 1);
+                const d0 = s.data[i - 1];
+                const d1 = s.data[i];
+                const d  = d1 && (x0 - d0.date > d1.date - x0) ? d1 : d0;
+                if (!d) return;
+
+                focusGroups[0].attr('transform', `translate(${_currentX(d.date)},${ys(d.value)})`);
+                focusGroups[0].style('display', null);
+
+                const qualText = (d.qualifiers || [])
+                    .map(q => escapeHtml(QUALIFIER_CODES[q]?.short || q)).join(', ');
+
+                let pctText = '';
+                if (currentPercentileData && currentPercentileData !== 'error' && currentPercentileData !== false) {
+                    const mm  = String(d.date.getMonth() + 1).padStart(2, '0');
+                    const dd2 = String(d.date.getDate()).padStart(2, '0');
+                    const pct = currentPercentileData.get(`${mm}-${dd2}`);
+                    if (pct) {
+                        let label;
+                        if      (d.value > pct.P90)  label = 'Much above normal for this day';
+                        else if (d.value > pct.P75)  label = 'Above normal for this day';
+                        else if (d.value >= pct.P25) label = 'Near normal for this day';
+                        else if (d.value >= pct.P10) label = 'Below normal for this day';
+                        else                          label = 'Much below normal for this day';
+                        pctText = `<div class="tooltip-stat">${label}<br>Normal: ${pct.P25.toFixed(1)}–${pct.P75.toFixed(1)} ${getParamUnit(s.parameterCode)}</div>`;
+                    }
+                }
+
+                tooltip.style('opacity', 1)
+                    .html(`
+                        <div class="tooltip-date">${d3.timeFormat('%b %d, %Y %I:%M %p')(d.date)}${s.tzLabel ? ' ' + escapeHtml(s.tzLabel) : ''}</div>
+                        <div class="tooltip-value">${d.value.toFixed(2)} ${getParamUnit(s.parameterCode)}</div>
+                        ${qualText ? `<div class="tooltip-qualifier">${qualText}</div>` : ''}
+                        ${pctText}`)
+                    .style('left', (pageX + 15) + 'px')
+                    .style('top',  (pageY - 15) + 'px');
+
+            } else {
+                // Multi-series tooltip
+                const rows = seriesArray.map((s, si) => {
+                    const ys  = yForSeries[si];
+                    const idx = bisect(s.data, x0, 1);
+                    const d0  = s.data[idx - 1];
+                    const d1  = s.data[idx];
+                    if (!d0) return `<div class="tooltip-value" style="color:${s.color};opacity:0.4;">${escapeHtml(s.siteName)}: no data</div>`;
+                    const d = d1 && (x0 - d0.date > d1.date - x0) ? d1 : d0;
+                    focusGroups[si].attr('transform', `translate(${_currentX(d.date)},${ys(d.value)})`);
+                    focusGroups[si].style('display', null);
+                    return `<div class="tooltip-value" style="color:${s.color};">${escapeHtml(s.siteName)}: ${d.value.toFixed(2)} ${getParamUnit(s.parameterCode)}</div>`;
+                });
+
+                const ref = seriesArray[0];
+                const i0  = bisect(ref.data, x0, 1);
+                const rd  = ref.data[i0 - 1] || ref.data[i0];
+                if (!rd) return;
+
+                tooltip.style('opacity', 1)
+                    .html(`<div class="tooltip-date">${d3.timeFormat('%b %d, %Y %I:%M %p')(rd.date)}</div>${rows.join('')}`)
+                    .style('left', (pageX + 15) + 'px')
+                    .style('top',  (pageY - 15) + 'px');
+            }
+        })
+        .on('mouseout touchend touchcancel', () => {
+            focusGroups.forEach(g => g.style('display', 'none'));
+            tooltip.style('opacity', 0);
+        });
+
+    // ── Zoom ──────────────────────────────────────────────────────────────────
+    _zoom = d3.zoom()
+        .scaleExtent([1, 10])
+        .extent([[0, 0], [width, height]])
+        .on('zoom', event => _zoomed(event, x, y, yRight, yForSeries, seriesArray, svg, dataG, pctBandData, width, height, isMulti));
+
+    svg.call(_zoom);
+}
+
+// ── Internal zoom handler ─────────────────────────────────────────────────────
+
+function _zoomed(event, x, y, yRight, yForSeries, seriesArray, svg, dataG, pctBandData, width, height, isMulti) {
+    const newX = event.transform.rescaleX(x);
+    _currentX  = newX;
+
+    svg.select('.axis')
+        .call(d3.axisBottom(newX)
+            .ticks(width > 600 ? 8 : 5)
+            .tickFormat(d3.timeFormat('%m/%d')));
+
+    if (!isMulti) {
+        const zLine = d3.line()
+            .x(d => newX(d.date)).y(d => y(d.value)).curve(d3.curveMonotoneX);
+        const zArea = d3.area()
+            .x(d => newX(d.date)).y0(height).y1(d => y(d.value)).curve(d3.curveMonotoneX);
+
+        svg.select('.line-main').attr('d', zLine(seriesArray[0].data));
+        svg.select('.area-main').attr('d', zArea(seriesArray[0].data));
+
+        if (pctBandData?.length) {
+            const zBand = d3.area().x(d => newX(d.date)).curve(d3.curveMonotoneX);
+            const outers = dataG.selectAll('.pct-outer').nodes();
+            if (outers[0]) d3.select(outers[0]).attr('d', zBand.y0(d => y(d.P10)).y1(d => y(d.P25))(pctBandData));
+            if (outers[1]) d3.select(outers[1]).attr('d', zBand.y0(d => y(d.P75)).y1(d => y(d.P90))(pctBandData));
+            dataG.select('.pct-normal').attr('d', zBand.y0(d => y(d.P25)).y1(d => y(d.P75))(pctBandData));
+        }
+    } else {
+        seriesArray.forEach((s, i) => {
+            const ys = yForSeries[i];
+            svg.select(`.line-series-${i}`)
+                .attr('d', d3.line()
+                    .x(d => newX(d.date)).y(d => ys(d.value)).curve(d3.curveMonotoneX)(s.data));
+        });
+    }
+}

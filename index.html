@@ -6,7 +6,7 @@
     <title>USGS Water Data Dashboard</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
@@ -18,8 +18,68 @@
                 <button id="sidebar-collapse-btn" title="Collapse sidebar" aria-label="Collapse sidebar">&#x2039;</button>
             </div>
             <div id="sidebar-content">
-                <!-- Controls will be injected here by controls.js -->
-            </div>
+
+                <!-- Site Selection -->
+                <div class="ctrl-section">
+                    <div class="ctrl-section-title">Site Selection</div>
+                    <label class="ctrl-label" for="stateSelect">State</label>
+                    <select id="stateSelect">
+                        <option value="">Choose a state…</option>
+                    </select>
+                    <label class="ctrl-label" for="siteSelect">Stream Gage</label>
+                    <select id="siteSelect" disabled>
+                        <option value="">First select a state…</option>
+                    </select>
+                    <label class="ctrl-label" for="siteNumber">Or enter site number</label>
+                    <div class="detect-row">
+                        <input type="text" id="siteNumber" placeholder="e.g., 01333000">
+                        <button type="button" id="detectParams" class="btn-secondary">Detect</button>
+                    </div>
+                    <p class="ctrl-hint">Example: 01333000 (Green River at Williamstown)</p>
+                </div>
+
+                <!-- Parameter Selection -->
+                <div class="ctrl-section">
+                    <div class="ctrl-section-title">Parameter</div>
+                    <label class="ctrl-label" for="parameterSelect">Primary Parameter</label>
+                    <select id="parameterSelect" disabled>
+                        <option value="">First select a site…</option>
+                    </select>
+                    <div id="paramRestoreNotice" style="display:none;" class="restore-notice"></div>
+                    <div id="comparisonSeriesContainer"></div>
+                    <button id="addSeriesBtn" type="button" class="btn-outline-green">+ Add Series</button>
+                </div>
+
+                <!-- Date Range -->
+                <div class="ctrl-section">
+                    <div class="ctrl-section-title">Date Range</div>
+                    <div class="preset-buttons">
+                        <button class="preset-btn" data-days="1">24h</button>
+                        <button class="preset-btn" data-days="7">7d</button>
+                        <button class="preset-btn" data-days="30">30d</button>
+                        <button class="preset-btn" data-days="60">60d</button>
+                    </div>
+                    <label class="ctrl-label" for="startDate">Start Date</label>
+                    <input type="date" id="startDate">
+                    <label class="ctrl-label" for="endDate">End Date</label>
+                    <input type="date" id="endDate">
+                </div>
+
+                <!-- Display Options -->
+                <div class="ctrl-section">
+                    <div class="ctrl-section-title">Display Options</div>
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="showStats" checked>
+                        Statistical overlays
+                    </label>
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="showBands" checked>
+                        Percentile bands
+                    </label>
+                    <button id="fetchData" type="button" class="btn-primary">Load Data</button>
+                </div>
+
+            </div><!-- #sidebar-content -->
         </aside>
 
         <!-- Drag handle for resizing sidebar -->
@@ -27,13 +87,47 @@
 
         <!-- Main panel -->
         <main id="main-panel">
-            <!-- Output panels will be injected here by main.js -->
+
+            <!-- Site info panel -->
+            <div id="siteInfo" class="info-panel" style="display:none;">
+                <h2>Station Information</h2>
+                <div id="siteInfoGrid" class="info-grid"></div>
+            </div>
+
+            <!-- Statistics panel -->
+            <div id="statsPanel" style="display:none;"></div>
+
+            <!-- Chart container -->
+            <div class="chart-container">
+                <div id="zoomControls" class="zoom-controls" style="display:none;">
+                    <button class="zoom-btn" id="resetZoom">Reset</button>
+                    <button class="zoom-btn" id="zoomIn">＋</button>
+                    <button class="zoom-btn" id="zoomOut">－</button>
+                    <div style="flex:1;"></div>
+                    <button class="zoom-btn" id="exportCSV">Export CSV</button>
+                    <button class="zoom-btn" id="exportJSON">Export JSON</button>
+                </div>
+                <h3 id="chartTitle" class="chart-title">USGS Water Data Dashboard</h3>
+                <div id="multipleSeriesNotice" style="display:none;"></div>
+                <div id="qualifierNotice" style="display:none;"></div>
+                <div id="chart" class="chart">
+                    <p class="chart-placeholder">Select a site and click <strong>Load Data</strong> to begin.</p>
+                </div>
+                <div id="legend" class="legend" style="display:none;"></div>
+            </div>
+
+            <!-- Additional parameters panel -->
+            <div id="additionalParams" class="additional-params" style="display:none;">
+                <h3>Additional Available Parameters</h3>
+                <div id="paramGrid" class="param-grid"></div>
+            </div>
+
         </main>
     </div>
 
     <noscript>
         <div style="padding: 2rem; font-family: sans-serif;">
-            This application requires JavaScript to run. Please enable JavaScript in your browser.
+            This application requires JavaScript. Please enable JavaScript in your browser.
         </div>
     </noscript>
 
