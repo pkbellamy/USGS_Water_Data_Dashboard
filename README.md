@@ -2,7 +2,7 @@
 
 A self-contained, single-file browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Services API](https://waterservices.usgs.gov/).
 
-**Current version:** 0.16 (2026-03-24)
+**Current version:** 0.19 (2026-03-25)
 
 ---
 
@@ -170,6 +170,29 @@ No known issues.
 
 ## Changelog
 
+### 0.19 — 2026-03-25 — Percentile axis fix, Show Bands toggle, and map features
+
+- Fixed: percentile bands no longer expand the y-axis — the chart always scales to the actual data range; bands are clipped if they fall outside the visible window (C1)
+- Added: **Show Percentile Bands (10th–90th)** checkbox — toggles band visibility and their legend entries independently of "Show Statistical Overlays" (C2)
+- Added: **View on map ↗** link in Station Information — opens OpenStreetMap in a new tab at the gage's coordinates (B1)
+- Added: **Show mini-map** toggle in Station Information — opens an inline Leaflet map popover with a marker at the gage location; Leaflet is lazy-loaded from CDN on first use; close with ×, Escape, or clicking outside (B2)
+
+### 0.18 — 2026-03-25 — Statistical context A2: historical percentile bands
+
+- Added: P10/P25/P75/P90 percentile bands rendered on the chart in single-series mode — the normal range (25th–75th pct) is shown as a medium blue fill; the low/high ranges (10th–25th and 75th–90th pct) as a lighter fill
+- Added: **Condition** stat box — compares the most recent reading against that calendar day's historical percentiles and labels it "Much Above/Above/Near/Below/Much Below Normal"
+- Added: Percentile band entries in the chart legend when bands are present
+- Added: Y-axis domain expanded to include P10 and P90 so bands are never clipped
+- Added: Bands redraw correctly when the chart is zoomed
+- Data source: USGS Statistics Service (`/nwis/stat/`) — fetched asynchronously after the primary data loads; chart renders immediately, bands appear once the stats fetch completes (typically 1–3 s)
+- Graceful degradation: if the site has no historical record for the selected parameter, the stats fetch is silently skipped and the chart renders without bands
+
+### 0.17 — 2026-03-25 — Statistical context A1: trend direction and relative time
+
+- Added: **Trend** stat box — shows Rising ↑ / Falling ↓ / Steady → based on comparing the mean of the most recent 10% of readings against the prior 10%; color-coded (red/blue/grey)
+- Added: **Last Reading** stat box — shows relative time of the most recent data point (e.g. "53 minutes ago", "2 hours ago")
+- No additional API calls required — both values are derived from data already in memory
+
 ### 0.16 — 2026-03-24 — Bug fixes: zoom width overflow and tooltip accuracy
 
 - Fixed: Chart was growing wider than its container when zoomed in — zoomed data paths extended to off-screen x-coordinates and painted beyond the chart area; resolved with a proper SVG `<clipPath>` that constrains all data paths (area fill, lines, focus dots) to the chart rectangle. Axes and grid lines sit outside the clipped group and are unaffected.
@@ -311,6 +334,12 @@ No known issues.
 | ✅ Done | 0.14 | Bug fixes — partial fetch failure handling, Y-axis bounds guard |
 | ✅ Done | 0.15 | UX polish — Retry button, tooltip gaps, `isMultiSeries()` helper, timeout constant |
 | ✅ Done | 0.16 | Bug fix — chart expanding wider than container when zoomed |
+| ✅ Done | 0.17 | Statistical context A1 — trend direction (Rising/Falling/Steady) + relative time of last reading |
+| ✅ Done | 0.18 | Statistical context A2 — historical P10/P25/P75/P90 percentile bands on chart + Condition label |
+| ✅ Done | 0.19 | Percentile axis fix (C1+C2) — bands clip to data range; Show Bands toggle added |
+| ✅ Done | 0.19 | Map B1 — "View on map ↗" external link in Station Information |
+| ✅ Done | 0.19 | Map B2 — inline mini-map popover (Leaflet, lazy-loaded) with gage marker |
+| Planned | — | Map B3+ — state gage browse map (clickable markers populate site field) |
 
 ### Deferred / future ideas
 
@@ -329,5 +358,6 @@ All data is fetched live from the USGS Water Services API. No data is stored or 
 |----------|---------|
 | `https://waterservices.usgs.gov/nwis/iv/` | Instantaneous values — timeseries data for chart and export |
 | `https://waterservices.usgs.gov/nwis/site/` | Site metadata — gage enumeration by state, parameter detection, site info (name, lat/lon, county, HUC) |
+| `https://waterservices.usgs.gov/nwis/stat/` | Historical daily statistics — P10/P25/P75/P90 percentile bands by calendar day (fetched asynchronously after primary data loads) |
 
 See the [USGS Water Services documentation](https://waterservices.usgs.gov/docs/) for API details and terms of use.

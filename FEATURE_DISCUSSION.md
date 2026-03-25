@@ -79,11 +79,62 @@ This is the key architectural question. Current philosophy: **fully offline afte
 
 ---
 
-## Open Questions (to resolve before planning)
+## Decisions (2026-03-25)
 
-1. **Stats depth:** Trend + relative time only (A1), or full day-of-year percentile context too (A2)?
-2. **Map scope:** Location link/mini-map for the current site (B1/B2), or a full gage-browse map for the selected state (B3)?
-3. **Offline priority:** Is staying fully offline important, or is Leaflet/tile CDN acceptable?
+All three open questions are resolved:
+
+1. **Stats depth:** Both A1 and A2, delivered incrementally — A1 (trend + relative time) first, then A2 (day-of-year percentile bands + condition label).
+2. **Map scope:** Incremental — B1 (external "View on map" link) first, then expand toward B3 (full gage-browse map interface).
+3. **Offline priority:** Not required. The app already requires a network connection to reach USGS data services, so CDN dependencies for future map tiles are acceptable.
+
+### Delivery plan
+
+| Phase | Feature | Version | Status |
+|-------|---------|---------|--------|
+| Stats A1 | Trend direction (Rising/Falling/Steady) + relative time of last reading — pure client-side, no extra API call | v0.17 | ✅ Done |
+| Stats A2 | Historical percentile bands on chart (P10/P25/P75/P90) + Condition label ("Above/Near/Below Normal") via USGS Statistics Service | v0.18 | ✅ Done |
+| Percentile fix C1+C2 | Bands no longer expand y-axis; "Show Percentile Bands" checkbox added | v0.19 | ✅ Done |
+| Map B1 | "View on map" external link in Site Info panel using existing lat/lon — zero-cost baseline | v0.19 | ✅ Done |
+| Map B2 | Inline mini-map popover (Leaflet via CDN, lazy-loaded); toggle button beside "View on map"; marker at gage location; Escape/outside-click/× to close | v0.19 | ✅ Done |
+| Map B3+ | State gage browse map — all gages as clickable markers; clicking populates site field and triggers load | — | Pending |
+
+---
+
+## Open Issue: Percentile Bands Flatten the Hydrograph (v0.18, 2026-03-25)
+
+### Problem
+
+When P10/P90 values span a much wider range than the current data (common — e.g., current flow 1070–1320 ft³/s but P10=228 and P90=2000+), the y-axis expands to include the full historical envelope. The actual hydrograph is compressed into a thin strip and loses all meaningful detail. The "Show Statistical Overlays" toggle hides the stat numbers and overlay lines but does **not** fix the y-axis scale, so the chart remains flattened.
+
+Observed with: site 01329490, Streamflow (00060), 24h view.
+
+### Root cause
+
+`makeYScale()` in `renderChart()` currently receives `pctExtraVals` (P10 and P90 for all days in the date range) and includes them in the y-domain. This was intentional to avoid band clipping, but the tradeoff — loss of hydrograph detail — is unacceptable when the historical range is much wider than the current data.
+
+### Options
+
+| Option | Description | Complexity | Trade-off |
+|--------|-------------|------------|-----------|
+| **C1 — Clip to data range** | Remove y-axis expansion entirely. Bands are drawn but clipped to whatever the data-driven y-axis shows. Bands that fall outside the visible range are simply not seen. The tooltip condition label and Condition stat box are unaffected. | Trivial (remove ~3 lines) | Best preserves hydrograph detail. Bands may be fully invisible when data sits well above P75 or below P25 — but the stat box and tooltip still communicate context correctly. **Recommended default.** |
+| **C2 — Separate "Show Bands" toggle** | Add a second checkbox (independent of "Show Statistical Overlays") that controls whether the percentile fill bands are drawn and whether the y-axis expands to include them. The Condition stat box and tooltip text remain visible regardless. | Low | User-controlled. Adds one checkbox. Bands off = no axis expansion, full detail. Bands on = user explicitly accepts the wider scale. |
+| **C3 — Expand to P25–P75 only, not P10/P90** | Expand the y-axis only to include the normal range (P25–P75), not the outer bands. Preserves more detail than full expansion while still showing the normal range band. Outer bands (P10–P25, P75–P90) are drawn but may be partially clipped. | Low | A middle ground. Only meaningful if current data is near the P25–P75 range; if data is well above P75 the expansion is zero. |
+| **C4 — Reference lines instead of fills** | Replace the filled band areas with dashed P25 and P75 reference lines (similar to the existing mean/min/max dash lines). No y-axis expansion. Bands replaced by two labelled horizontal lines marking the normal range boundaries. | Low | No axis impact at all. Less visually rich than fills but unambiguous. Pairs well with the existing overlay-line style. Could be combined with C2 (fills optional, lines always shown). |
+| **C5 — Dual-scale / context+detail view** | Add a small "context" sparkline below the main chart showing the full historical envelope at compressed scale, while the main chart keeps its tight data-driven scale. Used in financial and scientific dashboards. | High | Maximum information density but significant UI complexity; would require a notable layout change. Deferred. |
+
+### Recommendation
+
+**C1** is the correct immediate fix — it matches how professional hydrology dashboards (including the USGS National Water Dashboard itself) handle this: the percentile bands provide visual context *within the current data window*, not a mandate to rescale around the full historical envelope. The Condition label in the stat box and the tooltip text already communicate the full percentile context numerically, so partial or invisible bands don't lose any information.
+
+**C2** (separate toggle) is the right follow-up if users want the ability to "zoom out and see the full historical picture" on demand.
+
+### Decision needed before next session
+
+Confirm approach (C1 alone, C1 + C2, or another combination) before implementation begins.
+
+---
+
+## ~~Open Questions~~ (resolved — see Decisions above)
 
 ---
 

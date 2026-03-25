@@ -335,6 +335,73 @@
             font-weight: 600;
         }
 
+        .map-links-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 12px;
+            flex-wrap: wrap;
+        }
+        .map-link {
+            display: inline-block;
+            font-size: 0.88em;
+            color: #4682b4;
+            text-decoration: none;
+        }
+        .map-link:hover { text-decoration: underline; }
+        .map-link-sep {
+            color: #aaa;
+            font-size: 0.88em;
+            user-select: none;
+        }
+        .map-link-btn {
+            background: none;
+            border: none;
+            padding: 0;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 0.88em;
+            color: #4682b4;
+        }
+        .map-link-btn:hover { text-decoration: underline; }
+        .mini-map-popover {
+            margin-top: 10px;
+            width: 320px;
+            max-width: 100%;
+            border: 1px solid #c8d8e8;
+            border-radius: 3px;
+            box-shadow: 0 4px 14px rgba(0,0,0,0.15);
+            background: #fff;
+            overflow: hidden;
+            position: relative;
+        }
+        #miniMapContainer {
+            width: 100%;
+            height: 240px;
+        }
+        .mini-map-close {
+            position: absolute;
+            top: 6px;
+            right: 6px;
+            z-index: 1001;
+            width: 24px;
+            height: 24px;
+            background: rgba(255,255,255,0.85);
+            border: 1px solid #bbb;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 1em;
+            line-height: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+        }
+        .mini-map-close:hover { background: #f0f0f0; }
+        @media (max-width: 480px) {
+            #miniMapContainer { height: 200px; }
+        }
+
         .stats-panel {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
@@ -457,6 +524,14 @@
             margin-top: 4px;
         }
 
+        .tooltip-stat {
+            font-size: 0.75em;
+            color: #aaa;
+            margin-top: 5px;
+            border-top: 1px solid rgba(255,255,255,0.1);
+            padding-top: 5px;
+        }
+
         .tooltip {
             position: absolute;
             background: rgba(45, 45, 45, 0.95);
@@ -518,6 +593,30 @@
             stroke-dasharray: 6, 4;
             stroke-width: 2;
             opacity: 0.7;
+        }
+
+        .trend-rising { color: #c0392b; }
+        .trend-falling { color: #2980b9; }
+        .trend-steady { color: #7f8c8d; }
+
+        .stat-condition {
+            font-size: 1.1em;
+        }
+        .cond-high { color: #7b241c; }
+        .cond-above { color: #c0392b; }
+        .cond-normal { color: #1e8449; }
+        .cond-below { color: #1a5276; }
+        .cond-low { color: #154360; }
+
+        .percentile-band { pointer-events: none; }
+        .pct-normal { fill: rgba(70, 130, 180, 0.13); }
+        .pct-outer  { fill: rgba(70, 130, 180, 0.06); }
+
+        .legend-pct-swatch {
+            width: 36px;
+            height: 12px;
+            border-radius: 2px;
+            flex-shrink: 0;
         }
 
         .legend {
@@ -855,6 +954,10 @@
                         <input type="checkbox" id="showStats" checked>
                         <label for="showStats">Show Statistical Overlays (Mean, Min, Max)</label>
                     </div>
+                    <div class="stats-toggle">
+                        <input type="checkbox" id="showBands" checked>
+                        <label for="showBands">Show Percentile Bands (10th–90th)</label>
+                    </div>
 
                     <div class="control-item">
                         <button id="fetchData">Load Data</button>
@@ -956,11 +1059,110 @@
         let currentZoom = null;
         let currentX = null;
 
+        // Mini-map (Leaflet, lazy-loaded on first use)
+        let miniMap = null;
+        let miniMapMarker = null;
+        let _miniMapCloseHandler = null;
+        let _miniMapKeyHandler = null;
+        let _leafletReady = null;
+
+        function loadLeaflet() {
+            if (_leafletReady) return _leafletReady;
+            _leafletReady = new Promise((resolve, reject) => {
+                const link = document.createElement('link');
+                link.rel = 'stylesheet';
+                link.href = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';
+                document.head.appendChild(link);
+
+                const script = document.createElement('script');
+                script.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+                script.onload = resolve;
+                script.onerror = () => reject(new Error('Failed to load Leaflet'));
+                document.head.appendChild(script);
+            });
+            return _leafletReady;
+        }
+
+        function closeMiniMap() {
+            const popover = document.getElementById('miniMapPopover');
+            const toggle  = document.getElementById('miniMapToggle');
+            if (!popover) return;
+            popover.hidden = true;
+            if (toggle) toggle.textContent = 'Show mini-map';
+            if (_miniMapCloseHandler) {
+                document.removeEventListener('click', _miniMapCloseHandler, true);
+                _miniMapCloseHandler = null;
+            }
+            if (_miniMapKeyHandler) {
+                document.removeEventListener('keydown', _miniMapKeyHandler);
+                _miniMapKeyHandler = null;
+            }
+        }
+
+        async function openMiniMap(lat, lon) {
+            const popover = document.getElementById('miniMapPopover');
+            const toggle  = document.getElementById('miniMapToggle');
+
+            if (!popover.hidden) { closeMiniMap(); return; }
+
+            toggle.textContent = 'Loading…';
+            toggle.disabled = true;
+
+            try {
+                await loadLeaflet();
+            } catch (e) {
+                toggle.textContent = 'Show mini-map';
+                toggle.disabled = false;
+                // Remove any prior error message before adding a new one
+                toggle.parentElement.querySelector('.map-link-err')?.remove();
+                toggle.insertAdjacentHTML('afterend',
+                    '<span class="map-link-err" style="color:#c0392b;font-size:0.8em;margin-left:6px;">Map unavailable (offline?)</span>'
+                );
+                return;
+            }
+
+            toggle.textContent = 'Hide mini-map';
+            toggle.disabled = false;
+            popover.hidden = false;
+
+            if (!miniMap) {
+                miniMap = L.map('miniMapContainer', {
+                    zoomControl: true,
+                    attributionControl: true,
+                    scrollWheelZoom: false
+                }).setView([lat, lon], 13);
+
+                L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    maxZoom: 19,
+                    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                }).addTo(miniMap);
+
+                miniMapMarker = L.marker([lat, lon]).addTo(miniMap);
+            } else {
+                miniMap.setView([lat, lon], 13);
+                miniMapMarker.setLatLng([lat, lon]);
+            }
+
+            miniMap.invalidateSize();
+
+            _miniMapCloseHandler = (e) => {
+                if (!popover.contains(e.target) && e.target !== toggle) closeMiniMap();
+            };
+            setTimeout(() => document.addEventListener('click', _miniMapCloseHandler, true), 0);
+
+            _miniMapKeyHandler = (e) => { if (e.key === 'Escape') closeMiniMap(); };
+            document.addEventListener('keydown', _miniMapKeyHandler);
+        }
+
         const SERIES_COLORS = ['#4682b4', '#e07b39', '#3a7d44', '#c0392b'];
         const FETCH_TIMEOUT_MS = 30_000; // 30 s — USGS API can be slow
 
         // Extra comparison series: array of { siteNumber, paramCode }
         let comparisonSeries = [];
+
+        // Historical percentile data from USGS Statistics Service (A2).
+        // null = not yet fetched | false = fetched, no data available | Map = data ready
+        let currentPercentileData = null;
 
         // Cached references to frequently-queried form elements
         let elSiteNumber, elParamSelect, elStartDate, elEndDate;
@@ -1153,6 +1355,15 @@
                     document.getElementById('legend').style.display = 'none';
                 }
                 renderChart(currentData);
+            });
+
+            // Percentile bands toggle — re-render chart to show/hide bands
+            document.getElementById('showBands').addEventListener('change', () => {
+                if (!currentData) return;
+                renderChart(currentData);
+                if (!isMultiSeries() && document.getElementById('showStats').checked) {
+                    displayStatistics(currentData[0].data, currentData[0].parameterCode);
+                }
             });
         }
 
@@ -1465,6 +1676,9 @@
                 }
             }
 
+            // Reset A2 percentile data for the new fetch
+            currentPercentileData = null;
+
             // Cancel any in-flight request before starting a new one
             if (fetchController) fetchController.abort();
             fetchController = new AbortController();
@@ -1628,6 +1842,22 @@
                 // Show zoom controls
                 document.getElementById('zoomControls').style.display = 'flex';
 
+                // A2: fetch historical percentile stats asynchronously (single-series only).
+                // Re-renders chart + stats once data arrives; stale if currentData changes.
+                if (!isMulti) {
+                    const dataSnapshot = currentData;
+                    const sc = currentData[0].siteCode;
+                    const pc = currentData[0].parameterCode;
+                    fetchPercentileStats(sc, pc).then(stats => {
+                        if (currentData !== dataSnapshot || isMultiSeries()) return;
+                        currentPercentileData = stats || false; // false = fetched, no data
+                        if (document.getElementById('showStats').checked) {
+                            displayStatistics(currentData[0].data, currentData[0].parameterCode);
+                        }
+                        if (stats) renderChart(currentData);
+                    });
+                }
+
             } catch (error) {
                 if (error.name === 'AbortError') {
                     if (fetchTimedOut) {
@@ -1765,17 +1995,176 @@
                 </div>
             `).join('');
 
+            const lat = siteInfo.geoLocation.geogLocation.latitude;
+            const lon = siteInfo.geoLocation.geogLocation.longitude;
+
+            // Reset mini-map state and remove previous map UI before re-injecting
+            closeMiniMap();
+            miniMap = null;
+            miniMapMarker = null;
+            panel.querySelector('.map-links-row')?.remove();
+            panel.querySelector('.mini-map-popover')?.remove();
+
+            grid.insertAdjacentHTML('afterend', `
+                <div class="map-links-row">
+                    <a class="map-link" href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}&zoom=13" target="_blank" rel="noopener">View on map ↗</a>
+                    <span class="map-link-sep">·</span>
+                    <button class="map-link-btn" id="miniMapToggle" type="button" data-lat="${lat}" data-lon="${lon}">Show mini-map</button>
+                </div>
+                <div class="mini-map-popover" id="miniMapPopover" hidden>
+                    <button class="mini-map-close" id="miniMapClose" type="button" aria-label="Close map">×</button>
+                    <div id="miniMapContainer"></div>
+                </div>
+            `);
+
+            document.getElementById('miniMapToggle').addEventListener('click', () => {
+                const btn = document.getElementById('miniMapToggle');
+                openMiniMap(parseFloat(btn.dataset.lat), parseFloat(btn.dataset.lon));
+            });
+            document.getElementById('miniMapClose').addEventListener('click', closeMiniMap);
+
             panel.style.display = 'block';
+        }
+
+        // ── A1 helpers ────────────────────────────────────────────────────────
+
+        function formatRelativeTime(date) {
+            const diffMs = Date.now() - date.getTime();
+            const mins = Math.round(diffMs / 60000);
+            if (mins < 1) return 'just now';
+            if (mins < 60) return `${mins} minute${mins === 1 ? '' : 's'} ago`;
+            const hrs = Math.round(mins / 60);
+            if (hrs < 24) return `${hrs} hour${hrs === 1 ? '' : 's'} ago`;
+            const days = Math.round(hrs / 24);
+            return `${days} day${days === 1 ? '' : 's'} ago`;
+        }
+
+        function calculateTrend(data) {
+            if (data.length < 10) return { direction: 'Steady', arrow: '→', cssClass: 'trend-steady' };
+            const n = Math.max(2, Math.floor(data.length * 0.1));
+            const recent = data.slice(-n).map(d => d.value);
+            const prior  = data.slice(-n * 2, -n).map(d => d.value);
+            if (prior.length === 0) return { direction: 'Steady', arrow: '→', cssClass: 'trend-steady' };
+            const recentMean = recent.reduce((a, b) => a + b, 0) / recent.length;
+            const priorMean  = prior.reduce((a, b) => a + b, 0) / prior.length;
+            if (priorMean === 0) return { direction: 'Steady', arrow: '→', cssClass: 'trend-steady' };
+            const pct = (recentMean - priorMean) / Math.abs(priorMean) * 100;
+            if (pct > 5)  return { direction: 'Rising',  arrow: '↑', cssClass: 'trend-rising'  };
+            if (pct < -5) return { direction: 'Falling', arrow: '↓', cssClass: 'trend-falling' };
+            return { direction: 'Steady', arrow: '→', cssClass: 'trend-steady' };
+        }
+
+        // ── A2 helpers ────────────────────────────────────────────────────────
+
+        // Build array of { date, P10, P25, P75, P90 } for each calendar day in [xStart, xEnd].
+        function buildPercentileBandData(xStart, xEnd, pctMap) {
+            const result = [];
+            const d = new Date(xStart);
+            d.setHours(0, 0, 0, 0);
+            while (d <= xEnd) {
+                const mm = String(d.getMonth() + 1).padStart(2, '0');
+                const dd = String(d.getDate()).padStart(2, '0');
+                const p = pctMap.get(`${mm}-${dd}`);
+                if (p) result.push({ date: new Date(d), P10: p.P10, P25: p.P25, P75: p.P75, P90: p.P90 });
+                d.setDate(d.getDate() + 1);
+            }
+            return result;
+        }
+
+        // Parse USGS Statistics Service RDB response into a Map keyed by "MM-DD".
+        function parseRdbPercentiles(text) {
+            const lines = text.split('\n').filter(l => !l.startsWith('#') && l.trim() !== '');
+            if (lines.length < 3) return null;
+            const headers = lines[0].split('\t');
+            // lines[1] is the RDB type row — skip it
+            const monthIdx = headers.indexOf('month_nu');
+            const dayIdx   = headers.indexOf('day_nu');
+            const p10Idx   = headers.indexOf('p10_va');
+            const p25Idx   = headers.indexOf('p25_va');
+            const p75Idx   = headers.indexOf('p75_va');
+            const p90Idx   = headers.indexOf('p90_va');
+            if ([monthIdx, dayIdx, p10Idx, p25Idx, p75Idx, p90Idx].some(i => i === -1)) return null;
+            const result = new Map();
+            for (const line of lines.slice(2)) {
+                const cols = line.split('\t');
+                const month = cols[monthIdx]?.padStart(2, '0');
+                const day   = cols[dayIdx]?.padStart(2, '0');
+                if (!month || !day) continue;
+                const P10 = parseFloat(cols[p10Idx]);
+                const P25 = parseFloat(cols[p25Idx]);
+                const P75 = parseFloat(cols[p75Idx]);
+                const P90 = parseFloat(cols[p90Idx]);
+                // P25 and P75 are required (normal range); P10 and P90 are used if present
+                if (isNaN(P25) || isNaN(P75)) continue;
+                result.set(`${month}-${day}`, {
+                    P10: isNaN(P10) ? P25 : P10,
+                    P25,
+                    P75,
+                    P90: isNaN(P90) ? P75 : P90
+                });
+            }
+            return result.size > 0 ? result : null;
+        }
+
+        // Fetch historical daily percentile stats from USGS Statistics Service.
+        // Returns a parsed Map or null on any error/no-data.
+        async function fetchPercentileStats(siteCode, paramCode) {
+            const url = `https://waterservices.usgs.gov/nwis/stat/?format=rdb` +
+                        `&sites=${encodeURIComponent(siteCode)}` +
+                        `&parameterCd=${encodeURIComponent(paramCode)}` +
+                        `&statReportType=daily&statTypeCd=P10,P25,P75,P90`;
+            const ctrl = new AbortController();
+            const tid = setTimeout(() => ctrl.abort(), 15000);
+            try {
+                const resp = await fetch(url, { signal: ctrl.signal });
+                if (!resp.ok) return null;
+                return parseRdbPercentiles(await resp.text());
+            } catch {
+                return null;
+            } finally {
+                clearTimeout(tid);
+            }
         }
 
         function displayStatistics(data, parameterCode) {
             const values = data.map(d => d.value);
-            const mean = d3.mean(values);
-            const min = d3.min(values);
-            const max = d3.max(values);
+            const mean   = d3.mean(values);
+            const min    = d3.min(values);
+            const max    = d3.max(values);
             const median = d3.median(values);
+            const unit   = getParamUnit(parameterCode);
 
-            const unit = getParamUnit(parameterCode);
+            // A1: trend direction and relative time of most recent reading
+            const trend      = calculateTrend(data);
+            const lastPoint  = data[data.length - 1];
+            const relTime    = lastPoint ? formatRelativeTime(lastPoint.date) : '—';
+
+            // A2: condition label vs. historical percentiles (if available)
+            let conditionHTML = '';
+            if (currentPercentileData === false) {
+                conditionHTML = `
+                    <div class="stat-box">
+                        <div class="stat-label">Condition</div>
+                        <div class="stat-value" style="font-size:0.8em;color:#999;">No historical data<br>for this parameter</div>
+                    </div>`;
+            } else if (currentPercentileData && lastPoint) {
+                const mm  = String(lastPoint.date.getMonth() + 1).padStart(2, '0');
+                const dd  = String(lastPoint.date.getDate()).padStart(2, '0');
+                const pct = currentPercentileData.get(`${mm}-${dd}`);
+                if (pct) {
+                    let label, cls;
+                    if      (lastPoint.value > pct.P90) { label = 'Much Above Normal'; cls = 'cond-high';   }
+                    else if (lastPoint.value > pct.P75) { label = 'Above Normal';      cls = 'cond-above';  }
+                    else if (lastPoint.value >= pct.P25) { label = 'Near Normal';      cls = 'cond-normal'; }
+                    else if (lastPoint.value >= pct.P10) { label = 'Below Normal';     cls = 'cond-below';  }
+                    else                                 { label = 'Much Below Normal'; cls = 'cond-low';    }
+                    conditionHTML = `
+                        <div class="stat-box">
+                            <div class="stat-label">Condition</div>
+                            <div class="stat-value stat-condition ${cls}">${label}</div>
+                        </div>`;
+                }
+            }
 
             const statsHTML = `
                 <div class="stats-panel">
@@ -1795,6 +2184,15 @@
                         <div class="stat-label">Median</div>
                         <div class="stat-value">${median.toFixed(2)} <span class="stat-unit">${unit}</span></div>
                     </div>
+                    <div class="stat-box">
+                        <div class="stat-label">Trend</div>
+                        <div class="stat-value ${trend.cssClass}">${trend.arrow} ${trend.direction}</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-label">Last Reading</div>
+                        <div class="stat-value" style="font-size:1.1em;">${relTime}</div>
+                    </div>
+                    ${conditionHTML}
                 </div>
             `;
 
@@ -1843,9 +2241,11 @@
             currentX = x;
 
             // ── Y scale(s) ────────────────────────────────────────────────────
-            function makeYScale(dataPoints) {
-                const yMin = d3.min(dataPoints, d => d.value);
-                const yMax = d3.max(dataPoints, d => d.value);
+            // extraValues: optional flat array of additional numbers to include in domain
+            function makeYScale(dataPoints, extraValues = []) {
+                const allNums = [...dataPoints.map(d => d.value), ...extraValues];
+                const yMin = d3.min(allNums);
+                const yMax = d3.max(allNums);
                 const yPad = (yMax - yMin) * 0.1 || Math.abs(yMax) * 0.1 || 1;
                 const yLower = yMin - yPad < 0 && yMin >= 0 ? 0 : yMin - yPad;
                 return d3.scaleLinear()
@@ -1854,7 +2254,14 @@
                     .range([height, 0]);
             }
 
-            // Y left: series[0] (or all series if same unit)
+            // A2: build percentile band data for the current x domain (single-series only)
+            let pctBandData = null;
+            if (!isMulti && currentPercentileData) {
+                const [xStart, xEnd] = d3.extent(allDates);
+                pctBandData = buildPercentileBandData(xStart, xEnd, currentPercentileData);
+            }
+
+            // Y left: series[0] (or all series if same unit); bands never expand the y-axis (C1)
             const leftData = needsDualY
                 ? seriesArray[0].data
                 : seriesArray.flatMap(s => s.data);
@@ -1897,6 +2304,21 @@
                     .tickSize(-width)
                     .tickFormat('')
                 );
+
+            // ── Percentile bands (A2, single-series only) ─────────────────────
+            if (pctBandData && pctBandData.length > 0 && document.getElementById('showBands').checked) {
+                const bandArea = d3.area().x(d => x(d.date)).curve(d3.curveMonotoneX);
+
+                // P10–P25 (low) and P75–P90 (high) outer bands
+                dataG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-outer')
+                    .attr('d', bandArea.y0(d => y(d.P10)).y1(d => y(d.P25)));
+                dataG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-outer')
+                    .attr('d', bandArea.y0(d => y(d.P75)).y1(d => y(d.P90)));
+
+                // P25–P75 normal range band
+                dataG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-normal')
+                    .attr('d', bandArea.y0(d => y(d.P25)).y1(d => y(d.P75)));
+            }
 
             // ── Draw series ───────────────────────────────────────────────────
             seriesArray.forEach((s, i) => {
@@ -2084,11 +2506,30 @@
                             .map(q => escapeHtml(QUALIFIER_CODES[q]?.short || q))
                             .join(', ');
 
+                        // Percentile context for this specific calendar day (A2)
+                        let pctText = '';
+                        if (currentPercentileData) {
+                            const mm = String(d.date.getMonth() + 1).padStart(2, '0');
+                            const dd = String(d.date.getDate()).padStart(2, '0');
+                            const pct = currentPercentileData.get(`${mm}-${dd}`);
+                            if (pct) {
+                                let label;
+                                if      (d.value > pct.P90) label = 'Much above normal for this day';
+                                else if (d.value > pct.P75) label = 'Above normal for this day';
+                                else if (d.value >= pct.P25) label = 'Near normal for this day';
+                                else if (d.value >= pct.P10) label = 'Below normal for this day';
+                                else                          label = 'Much below normal for this day';
+                                const unit = getParamUnit(s.parameterCode);
+                                pctText = `<div class="tooltip-stat">${label}<br>Normal range: ${pct.P25.toFixed(1)}–${pct.P75.toFixed(1)} ${unit}</div>`;
+                            }
+                        }
+
                         tooltip.style('opacity', 1)
                             .html(`
                                 <div class="tooltip-date">${d3.timeFormat('%B %d, %Y %I:%M %p')(d.date)}${s.tzLabel ? ' ' + escapeHtml(s.tzLabel) : ''}</div>
                                 <div class="tooltip-value">${d.value.toFixed(2)} ${getParamUnit(s.parameterCode)}</div>
                                 ${qualText ? `<div class="tooltip-qualifier">${qualText}</div>` : ''}
+                                ${pctText}
                             `)
                             .style('left', (pageX + 15) + 'px')
                             .style('top', (pageY - 15) + 'px');
@@ -2159,6 +2600,15 @@
 
                     svg.select('.line-main').attr('d', zoomedLine);
                     svg.select('.area-main').attr('d', zoomedArea);
+
+                    // A2: redraw percentile bands with updated x scale
+                    if (pctBandData && pctBandData.length > 0) {
+                        const zoomedBand = d3.area().x(d => newX(d.date)).curve(d3.curveMonotoneX);
+                        const outerPaths = dataG.selectAll('.pct-outer').nodes();
+                        if (outerPaths[0]) d3.select(outerPaths[0]).attr('d', zoomedBand.y0(d => y(d.P10)).y1(d => y(d.P25)));
+                        if (outerPaths[1]) d3.select(outerPaths[1]).attr('d', zoomedBand.y0(d => y(d.P75)).y1(d => y(d.P90)));
+                        dataG.select('.pct-normal').attr('d', zoomedBand.y0(d => y(d.P25)).y1(d => y(d.P75)));
+                    }
                 } else {
                     seriesArray.forEach((s, i) => {
                         const ys = yForSeries[i];
@@ -2176,6 +2626,16 @@
             const legend = document.getElementById('legend');
             const unit = getParamUnit(parameterCode);
 
+            const pctLegend = currentPercentileData && document.getElementById('showBands').checked ? `
+                <div class="legend-item">
+                    <div class="legend-pct-swatch" style="background:rgba(70,130,180,0.25);"></div>
+                    <span>Normal Range (25th–75th pct)</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-pct-swatch" style="background:rgba(70,130,180,0.12);"></div>
+                    <span>Low/High Range (10th–90th pct)</span>
+                </div>` : '';
+
             legend.innerHTML = `
                 <div class="legend-item">
                     <div class="legend-color" style="background: #4682b4;"></div>
@@ -2189,6 +2649,7 @@
                     <div class="legend-dash" style="border-color: #c33;"></div>
                     <span>Min: ${min.toFixed(2)} ${unit} | Max: ${max.toFixed(2)} ${unit}</span>
                 </div>
+                ${pctLegend}
             `;
 
             legend.style.display = 'flex';
