@@ -12,6 +12,44 @@ For production hosting options (GitHub Pages, Netlify, AWS S3 + CloudFront), cus
 
 ---
 
+## Git & GitHub Setup
+
+### First-time setup (no remote configured yet)
+
+The cleanest approach uses the GitHub CLI (`gh`) to create the remote repo and push in one command:
+
+```bash
+gh repo create REPO_NAME --private --push --source=.
+```
+
+- `--private` — creates a private repo (use `--public` for a public repo)
+- `--source=.` — uses the current directory as the local source
+- `--push` — adds the remote as `origin` and pushes immediately
+
+This is equivalent to manually running `git remote add origin ...` + `git push -u origin main`, but without the risk of the remote already existing.
+
+### If the remote URL is already configured locally
+
+This happens if you ran `git remote add origin <url>` before creating the repo on GitHub, or if a previous `gh repo create` attempt partially succeeded. In this case:
+
+```bash
+# 1. Create the repo on GitHub (without --push, since the remote already exists)
+gh repo create REPO_NAME --private
+
+# 2. Push using the already-configured remote
+git push -u origin main
+```
+
+### Subsequent pushes
+
+Once the remote is set up and tracking is established:
+
+```bash
+git push
+```
+
+---
+
 ## Requirements
 
 - A modern browser with JavaScript enabled — Chrome 80+, Firefox 75+, Safari 14+, or Edge 80+
