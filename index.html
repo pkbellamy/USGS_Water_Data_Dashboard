@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>USGS Water Data Dashboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+    <div id="app">
+        <!-- Sidebar -->
+        <aside id="sidebar">
+            <div id="sidebar-header">
+                <span id="sidebar-title">USGS Water Data</span>
+                <button id="sidebar-collapse-btn" title="Collapse sidebar" aria-label="Collapse sidebar">&#x2039;</button>
+            </div>
+            <div id="sidebar-content">
+                <!-- Controls will be injected here by controls.js -->
+            </div>
+        </aside>
+
+        <!-- Drag handle for resizing sidebar -->
+        <div id="sidebar-resizer" title="Drag to resize"></div>
+
+        <!-- Main panel -->
+        <main id="main-panel">
+            <!-- Output panels will be injected here by main.js -->
+        </main>
+    </div>
+
+    <noscript>
+        <div style="padding: 2rem; font-family: sans-serif;">
+            This application requires JavaScript to run. Please enable JavaScript in your browser.
+        </div>
+    </noscript>
+
+    <script type="module" src="/src/main.js"></script>
+</body>
+</html>
