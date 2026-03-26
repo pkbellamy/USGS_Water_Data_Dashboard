@@ -11,7 +11,11 @@ export function calculateTrend(data) {
     if (prior.length === 0) return { direction: 'Steady', arrow: '→', cssClass: 'trend-steady' };
     const recentMean = recent.reduce((a, b) => a + b, 0) / recent.length;
     const priorMean  = prior.reduce((a, b) => a + b, 0) / prior.length;
-    if (priorMean === 0) return { direction: 'Steady', arrow: '→', cssClass: 'trend-steady' };
+    if (priorMean === 0) {
+        if (recentMean > 0)  return { direction: 'Rising',  arrow: '↑', cssClass: 'trend-rising'  };
+        if (recentMean < 0)  return { direction: 'Falling', arrow: '↓', cssClass: 'trend-falling' };
+        return { direction: 'Steady', arrow: '→', cssClass: 'trend-steady' };
+    }
     const pct = (recentMean - priorMean) / Math.abs(priorMean) * 100;
     if (pct > 5)  return { direction: 'Rising',  arrow: '↑', cssClass: 'trend-rising'  };
     if (pct < -5) return { direction: 'Falling', arrow: '↓', cssClass: 'trend-falling' };

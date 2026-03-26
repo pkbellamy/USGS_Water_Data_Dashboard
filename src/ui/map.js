@@ -14,6 +14,9 @@ let _leafletReady = null;
 export function loadLeaflet() {
     if (_leafletReady) return _leafletReady;
     _leafletReady = new Promise((resolve, reject) => {
+        const tid = setTimeout(() => reject(new Error('Leaflet load timed out')), 15000);
+        const done = () => { clearTimeout(tid); resolve(); };
+
         // All CSS can load in parallel (no execution dependency)
         [
             'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css',
@@ -32,11 +35,11 @@ export function loadLeaflet() {
         leaflet.onload = () => {
             const cluster = document.createElement('script');
             cluster.src = 'https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js';
-            cluster.onload  = resolve;
-            cluster.onerror = () => reject(new Error('Failed to load Leaflet.markercluster'));
+            cluster.onload  = done;
+            cluster.onerror = () => { clearTimeout(tid); reject(new Error('Failed to load Leaflet.markercluster')); };
             document.head.appendChild(cluster);
         };
-        leaflet.onerror = () => reject(new Error('Failed to load Leaflet'));
+        leaflet.onerror = () => { clearTimeout(tid); reject(new Error('Failed to load Leaflet')); };
         document.head.appendChild(leaflet);
     });
     return _leafletReady;

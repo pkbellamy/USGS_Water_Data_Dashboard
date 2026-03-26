@@ -1,4 +1,4 @@
-import { STATE_NAMES, getParamLabel } from '../constants.js';
+import { STATE_NAMES, PARAMETERS, getParamLabel } from '../constants.js';
 import { escapeHtml } from '../utils/format.js';
 import { fetchAvailableParameters } from '../api/usgs.js';
 import { showError } from './stats.js';
@@ -203,7 +203,7 @@ export async function detectAvailableParameters(siteNumber) {
             return;
         }
 
-        const priority = ['00060', '00065', '00010', '00045', '00400', '00095', '00300', '63160', '72019', '00020'];
+        const priority = Object.keys(PARAMETERS); // insertion order in constants.js defines priority
         const sorted   = [...availableParams.keys()].sort((a, b) => {
             const ai = priority.indexOf(a);
             const bi = priority.indexOf(b);
@@ -289,9 +289,10 @@ export function initializeEventListeners({ onSaveSettings, onStateSelect }) {
     });
 
     // Preset date buttons
-    document.querySelectorAll('.preset-btn').forEach(btn => {
+    const presetBtns = document.querySelectorAll('.preset-btn');
+    presetBtns.forEach(btn => {
         btn.addEventListener('click', e => {
-            document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+            presetBtns.forEach(b => b.classList.remove('active'));
             e.target.classList.add('active');
             setPresetDates(parseInt(e.target.dataset.days));
             onSaveSettings();
@@ -301,7 +302,7 @@ export function initializeEventListeners({ onSaveSettings, onStateSelect }) {
     // Date inputs → clear preset active state, save
     ['startDate', 'endDate'].forEach(id => {
         document.getElementById(id).addEventListener('change', () => {
-            document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+            presetBtns.forEach(b => b.classList.remove('active'));
             onSaveSettings();
         });
     });

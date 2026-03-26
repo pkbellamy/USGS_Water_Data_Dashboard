@@ -4,9 +4,12 @@ import { buildPercentileBandData } from '../utils/stats.js';
 import { escapeHtml } from '../utils/format.js';
 import { updateLegend } from './stats.js';
 
-// ── Module-level zoom state (reset on each renderChart call) ──────────────────
-let _zoom    = null;  // d3.zoom behavior
-let _currentX = null; // current (possibly zoomed) x scale
+// ── Module-level state ────────────────────────────────────────────────────────
+let _zoom     = null;   // d3.zoom behavior (reset on each renderChart call)
+let _currentX = null;   // current (possibly zoomed) x scale
+let _tooltip  = null;   // persistent tooltip div — created once, reused across renders
+
+const _fmtDate = d3.timeFormat('%b %d, %Y %I:%M %p'); // defined once; used in tooltip mousemove
 
 // ── Zoom controls ─────────────────────────────────────────────────────────────
 
@@ -168,7 +171,7 @@ export function renderChart(seriesArray, currentPercentileData) {
     }
 
     // ── X axis ───────────────────────────────────────────────────────────────
-    svg.append('g').attr('class', 'axis')
+    svg.append('g').attr('class', 'axis axis-bottom')
         .attr('transform', `translate(0,${height})`)
         .call(d3.axisBottom(x)
             .ticks(width > 600 ? 8 : 5)
@@ -221,8 +224,8 @@ export function renderChart(seriesArray, currentPercentileData) {
         .text('Date');
 
     // ── Tooltip ───────────────────────────────────────────────────────────────
-    d3.select('body').selectAll('.tooltip').remove();
-    const tooltip = d3.select('body').append('div').attr('class', 'tooltip');
+    if (!_tooltip) _tooltip = d3.select('body').append('div').attr('class', 'tooltip');
+    const tooltip = _tooltip.style('opacity', 0);
     const bisect  = d3.bisector(d => d.date).left;
 
     const focusGroups = seriesArray.map(s => {
@@ -276,7 +279,7 @@ export function renderChart(seriesArray, currentPercentileData) {
 
                 tooltip.style('opacity', 1)
                     .html(`
-                        <div class="tooltip-date">${d3.timeFormat('%b %d, %Y %I:%M %p')(d.date)}${s.tzLabel ? ' ' + escapeHtml(s.tzLabel) : ''}</div>
+                        <div class="tooltip-date">${_fmtDate(d.date)}${s.tzLabel ? ' ' + escapeHtml(s.tzLabel) : ''}</div>
                         <div class="tooltip-value">${d.value.toFixed(2)} ${getParamUnit(s.parameterCode)}</div>
                         ${qualText ? `<div class="tooltip-qualifier">${qualText}</div>` : ''}
                         ${pctText}`)
@@ -302,7 +305,7 @@ export function renderChart(seriesArray, currentPercentileData) {
                 if (!headerDate) return;
 
                 tooltip.style('opacity', 1)
-                    .html(`<div class="tooltip-date">${d3.timeFormat('%b %d, %Y %I:%M %p')(headerDate)}</div>${rows.join('')}`)
+                    .html(`<div class="tooltip-date">${_fmtDate(headerDate)}</div>${rows.join('')}`)
                     .style('left', (pageX + 15) + 'px')
                     .style('top',  (pageY - 15) + 'px');
             }
@@ -327,7 +330,7 @@ function _zoomed(event, x, y, yRight, yForSeries, seriesArray, svg, dataG, pctBa
     const newX = event.transform.rescaleX(x);
     _currentX  = newX;
 
-    svg.select('.axis')
+    svg.select('.axis-bottom')
         .call(d3.axisBottom(newX)
             .ticks(width > 600 ? 8 : 5)
             .tickFormat(d3.timeFormat('%m/%d')));
