@@ -39,14 +39,87 @@ export function setPresetDates(days) {
 
 // ── Site loading ──────────────────────────────────────────────────────────────
 
+// Callback set by initializeEventListeners — called with state code after sites load.
+let _onStateSelect = null;
+
+// ── Viewport-mode site list ───────────────────────────────────────────────────
+
+const VIEWPORT_VALUE = '_viewport';
+
+/**
+ * Populate the sidebar site list with gages currently visible in the browse map.
+ * Injects a synthetic "Visible in map" option into stateSelect to signal viewport mode.
+ * @param {{ code: string, name: string }[]} sites — up to 150 visible gages, sorted by name
+ * @param {number} totalCount — actual count before the 150 cap
+ */
+export function updateSiteSelectFromViewport(sites, totalCount) {
+    const stateSelect = document.getElementById('stateSelect');
+    const siteSelect  = document.getElementById('siteSelect');
+
+    // Inject the synthetic viewport option once, at the top of the list.
+    if (!stateSelect.querySelector(`option[value="${VIEWPORT_VALUE}"]`)) {
+        const opt = document.createElement('option');
+        opt.value       = VIEWPORT_VALUE;
+        opt.textContent = '— Visible in map —';
+        stateSelect.prepend(opt);
+    }
+    stateSelect.value = VIEWPORT_VALUE;
+
+    siteSelect.innerHTML = '';
+
+    if (sites.length === 0) {
+        siteSelect.innerHTML = '<option value="">No gages in current view</option>';
+        siteSelect.disabled  = true;
+        return;
+    }
+
+    // Count / overflow header
+    const header = document.createElement('option');
+    header.value    = '';
+    header.disabled = true;
+    header.textContent = totalCount > sites.length
+        ? `Showing ${sites.length} of ${totalCount.toLocaleString()} — zoom in to narrow`
+        : `${totalCount.toLocaleString()} gages in view`;
+    siteSelect.appendChild(header);
+
+    sites.forEach(site => {
+        const opt = document.createElement('option');
+        opt.value       = site.code;
+        opt.textContent = `${site.name} (${site.code})`;
+        siteSelect.appendChild(opt);
+    });
+
+    siteSelect.disabled = false;
+}
+
+/**
+ * Remove the viewport pseudo-option and reset siteSelect to the default prompt.
+ * Call when the browse map closes or a real site is selected.
+ */
+export function clearViewportSiteSelect() {
+    const stateSelect = document.getElementById('stateSelect');
+    const siteSelect  = document.getElementById('siteSelect');
+    stateSelect.querySelector(`option[value="${VIEWPORT_VALUE}"]`)?.remove();
+    if (stateSelect.value === VIEWPORT_VALUE) {
+        stateSelect.value        = '';
+        siteSelect.disabled      = true;
+        siteSelect.innerHTML     = '<option value="">First select a state…</option>';
+    }
+}
+
+// ── State-based site loading ──────────────────────────────────────────────────
+
 /** Load gages for the selected state from the USGS Site Service. */
 export async function loadSitesForState() {
     const state      = document.getElementById('stateSelect').value;
     const siteSelect = document.getElementById('siteSelect');
 
-    if (!state) {
-        siteSelect.disabled = true;
-        siteSelect.innerHTML = '<option value="">First select a state…</option>';
+    // '_viewport' is a transient map-mode marker — never trigger an API call for it.
+    if (!state || state === VIEWPORT_VALUE) {
+        if (!state) {
+            siteSelect.disabled = true;
+            siteSelect.innerHTML = '<option value="">First select a state…</option>';
+        }
         return;
     }
 
@@ -92,6 +165,9 @@ export async function loadSitesForState() {
             siteSelect.appendChild(opt);
         });
         siteSelect.disabled = false;
+
+        // Sync the browse map if it's open
+        if (_onStateSelect) _onStateSelect(state);
 
     } catch (error) {
         siteSelect.innerHTML = '<option value="">Error loading sites — enter site # directly</option>';
@@ -163,9 +239,10 @@ export async function detectAvailableParameters(siteNumber) {
 
 /**
  * Wire up all sidebar control event listeners.
- * @param {{ onSaveSettings: Function }} callbacks
+ * @param {{ onSaveSettings: Function, onStateSelect?: Function }} callbacks
  */
-export function initializeEventListeners({ onSaveSettings }) {
+export function initializeEventListeners({ onSaveSettings, onStateSelect }) {
+    _onStateSelect = onStateSelect ?? null;
     // State select → load sites
     document.getElementById('stateSelect').addEventListener('change', loadSitesForState);
 

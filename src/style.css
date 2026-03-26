@@ -116,6 +116,7 @@ html, body {
     display: flex;
     flex-direction: column;
     gap: 16px;
+    position: relative;
 }
 
 /* ─── Responsive: collapse sidebar on narrow viewports ──────────────────────── */
@@ -295,6 +296,24 @@ html, body {
 
 .btn-outline-green:hover:not(:disabled) { background: #2d5016; color: white; }
 .btn-outline-green:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.btn-browse-map {
+    padding: 7px 12px;
+    background: white;
+    color: #4682b4;
+    border: 1px solid #4682b4;
+    border-radius: 2px;
+    font-size: 0.82em;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: 'Courier Prime', monospace;
+    width: 100%;
+    transition: all 0.2s;
+    margin-top: 2px;
+}
+
+.btn-browse-map:hover:not(:disabled) { background: #4682b4; color: white; }
+.btn-browse-map:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* ─── Preset date buttons ─────────────────────────────────────────────────────── */
 .preset-buttons {
@@ -855,4 +874,264 @@ html, body {
 @media (max-width: 480px) {
     #miniMapContainer { height: 200px; }
     .info-grid { grid-template-columns: 1fr; }
+}
+
+/* ─── Browse-map overlay ─────────────────────────────────────────────────────── */
+#browseMapOverlay {
+    position: absolute;
+    inset: 0;
+    z-index: 50;
+    background: #fff;
+    display: flex;
+    flex-direction: column;
+}
+
+#browseMapOverlay[hidden] { display: none; }
+
+#browseMapHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    background: #1a1a2e;
+    color: #fff;
+    flex-shrink: 0;
+}
+
+#browseMapTitle {
+    font-family: 'Courier Prime', monospace;
+    font-size: 0.9em;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* ─── Browse-map in-map controls (Leaflet custom controls) ───────────────────── */
+.bm-search-control {
+    display: flex;
+    gap: 6px;
+    background: rgba(255,255,255,0.97);
+    border-radius: 3px;
+    padding: 8px 10px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.25);
+}
+
+.bm-search-input {
+    width: 220px;
+    padding: 6px 10px;
+    border: 1px solid #ccc;
+    border-radius: 2px;
+    font-size: 0.84em;
+    font-family: 'Inter', system-ui, sans-serif;
+    color: #1a1a2e;
+    background: #fff;
+}
+
+.bm-search-input:focus {
+    outline: none;
+    border-color: #4682b4;
+    box-shadow: 0 0 0 2px rgba(70,130,180,0.2);
+}
+
+.bm-search-btn {
+    padding: 6px 12px;
+    background: #4682b4;
+    color: #fff;
+    border: none;
+    border-radius: 2px;
+    font-size: 0.8em;
+    font-weight: 700;
+    font-family: 'Courier Prime', monospace;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s;
+}
+
+.bm-search-btn:hover:not(:disabled) { background: #2d6a9f; }
+.bm-search-btn:disabled { opacity: 0.6; cursor: default; }
+
+.bm-state-control {
+    background: rgba(255,255,255,0.97);
+    border-radius: 3px;
+    padding: 6px 8px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.25);
+}
+
+.bm-state-select {
+    padding: 5px 8px;
+    border: 1px solid #ccc;
+    border-radius: 2px;
+    font-size: 0.82em;
+    font-family: 'Courier Prime', monospace;
+    color: #1a1a2e;
+    background: #fff;
+    cursor: pointer;
+    min-width: 180px;
+}
+
+.bm-state-select:focus { outline: none; border-color: #4682b4; }
+
+#browseMapClose {
+    background: none;
+    border: 1px solid rgba(255,255,255,0.4);
+    color: #fff;
+    border-radius: 2px;
+    padding: 4px 12px;
+    cursor: pointer;
+    font-size: 0.82em;
+    font-family: 'Courier Prime', monospace;
+    font-weight: 700;
+    flex-shrink: 0;
+    margin-left: 12px;
+    transition: background 0.15s;
+}
+
+#browseMapClose:hover { background: rgba(255,255,255,0.15); }
+
+#browseMapContainer {
+    flex: 1;
+    min-height: 0;
+}
+
+#browseMapStatus {
+    padding: 6px 16px;
+    font-size: 0.78em;
+    color: #555;
+    background: #f8f9f5;
+    border-top: 1px solid #e8dcc0;
+    font-family: 'Courier Prime', monospace;
+    flex-shrink: 0;
+}
+
+/* ─── Browse-map popup content ───────────────────────────────────────────────── */
+/* Scoped to #browseMapContainer to avoid affecting the mini-map popup */
+#browseMapContainer .leaflet-popup-content-wrapper {
+    border-radius: 3px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.2);
+}
+
+#browseMapContainer .leaflet-popup-content {
+    margin: 12px 14px;
+}
+
+.bm-popup-name {
+    font-weight: 700;
+    font-size: 0.88em;
+    color: #1a1a2e;
+    line-height: 1.35;
+    margin-bottom: 2px;
+}
+
+.bm-popup-code {
+    font-family: 'Courier Prime', monospace;
+    font-size: 0.78em;
+    color: #888;
+    margin-bottom: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #eee;
+}
+
+.bm-popup-cond {
+    min-height: 44px;
+    margin-bottom: 10px;
+}
+
+.bm-popup-value {
+    font-size: 1.25em;
+    font-weight: 700;
+    color: #2d5016;
+    font-family: 'Courier Prime', monospace;
+    line-height: 1.2;
+}
+
+.bm-popup-unit {
+    font-size: 0.65em;
+    color: #666;
+    font-weight: 400;
+}
+
+.bm-popup-param {
+    font-size: 0.75em;
+    color: #555;
+    margin-top: 3px;
+}
+
+.bm-popup-time {
+    font-size: 0.72em;
+    color: #999;
+    margin-top: 1px;
+}
+
+.bm-popup-loading {
+    font-size: 0.8em;
+    color: #aaa;
+    font-style: italic;
+}
+
+.bm-popup-no-data {
+    font-size: 0.8em;
+    color: #bbb;
+}
+
+.bm-popup-load-btn {
+    display: block;
+    width: 100%;
+    padding: 7px 10px;
+    background: #4682b4;
+    color: white;
+    border: none;
+    border-radius: 2px;
+    font-size: 0.8em;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: 'Courier Prime', monospace;
+    text-align: center;
+    transition: background 0.15s;
+    letter-spacing: 0.5px;
+}
+
+.bm-popup-load-btn:hover { background: #2d6a9f; }
+
+/* ─── Browse-map inset maps (AK / HI / PR) ──────────────────────────────────── */
+.bm-inset-wrapper {
+    position: absolute;
+    bottom: 28px;          /* clear the Leaflet attribution bar */
+    left: 10px;
+    display: flex;
+    gap: 6px;
+    z-index: 800;
+    pointer-events: none;  /* let children opt back in */
+}
+
+.bm-inset {
+    position: relative;
+    width: 160px;
+    height: 110px;
+    border: 1.5px solid #8ea8c3;
+    border-radius: 4px;
+    overflow: hidden;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+    background: #d4e8f0;   /* shows while tiles load */
+    pointer-events: all;
+    cursor: default;
+}
+
+.bm-inset-label {
+    position: absolute;
+    top: 3px;
+    left: 4px;
+    z-index: 1000;
+    font-size: 9px;
+    font-weight: 700;
+    font-family: 'Inter', system-ui, sans-serif;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: #1a1a2e;
+    background: rgba(255,255,255,0.82);
+    padding: 1px 5px;
+    border-radius: 2px;
+    pointer-events: none;
 }

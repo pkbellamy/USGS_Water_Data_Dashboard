@@ -7,22 +7,37 @@ let _keyHandler = null;
 let _leafletReady = null;
 
 /**
- * Lazy-load Leaflet CSS + JS from CDN.
+ * Lazy-load Leaflet CSS + JS and Leaflet.markercluster from CDN.
  * Subsequent calls return the cached Promise.
+ * After resolution: window.L and window.L.markerClusterGroup are available.
  */
 export function loadLeaflet() {
     if (_leafletReady) return _leafletReady;
     _leafletReady = new Promise((resolve, reject) => {
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';
-        document.head.appendChild(link);
+        // All CSS can load in parallel (no execution dependency)
+        [
+            'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css',
+            'https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.css',
+            'https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css',
+        ].forEach(href => {
+            const link = document.createElement('link');
+            link.rel = 'stylesheet';
+            link.href = href;
+            document.head.appendChild(link);
+        });
 
-        const script = document.createElement('script');
-        script.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
-        script.onload = resolve;
-        script.onerror = () => reject(new Error('Failed to load Leaflet'));
-        document.head.appendChild(script);
+        // Leaflet JS must load before markercluster JS
+        const leaflet = document.createElement('script');
+        leaflet.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+        leaflet.onload = () => {
+            const cluster = document.createElement('script');
+            cluster.src = 'https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js';
+            cluster.onload  = resolve;
+            cluster.onerror = () => reject(new Error('Failed to load Leaflet.markercluster'));
+            document.head.appendChild(cluster);
+        };
+        leaflet.onerror = () => reject(new Error('Failed to load Leaflet'));
+        document.head.appendChild(leaflet);
     });
     return _leafletReady;
 }

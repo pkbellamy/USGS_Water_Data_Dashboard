@@ -10,13 +10,15 @@ import {
     displayQualifierNotice, displayAdditionalParameters,
 } from './ui/stats.js';
 import { openMiniMap, closeMiniMap } from './ui/map.js';
+import { openBrowseMap, closeBrowseMap, zoomBrowseMapToState } from './ui/browseMap.js';
 import {
     getComparisonSeries, clearComparisonSeries,
     addComparisonSeriesRow, refreshAddSeriesBtn,
 } from './ui/series.js';
 import {
     populateStates, setDefaultDates, detectAvailableParameters,
-    initializeEventListeners,
+    initializeEventListeners, loadSitesForState,
+    updateSiteSelectFromViewport, clearViewportSiteSelect,
 } from './ui/controls.js';
 
 // ── Global runtime state ──────────────────────────────────────────────────────
@@ -323,10 +325,38 @@ function initSidebarCollapse() {
     });
 }
 
+// ── Browse-map callbacks ──────────────────────────────────────────────────────
+
+/** Called when the user picks a state from the in-map state dropdown. */
+function onMapStateSelect(stateCode) {
+    document.getElementById('stateSelect').value = stateCode;
+    loadSitesForState();
+}
+
+/** Called on each moveend with gages visible in the current viewport. */
+function onViewportSites(sites, totalCount) {
+    updateSiteSelectFromViewport(sites, totalCount);
+}
+
+async function onBrowseMapSelect(siteCode) {
+    clearViewportSiteSelect();
+    document.getElementById('siteNumber').value    = siteCode;
+    document.getElementById('stateSelect').value  = '';
+    document.getElementById('siteSelect').value   = '';
+    document.getElementById('siteSelect').disabled = true;
+    doSaveSettings();
+    await detectAvailableParameters(siteCode);
+    fetchData();
+}
+
 // ── Main panel event wiring ───────────────────────────────────────────────────
 
 function initMainPanelEvents() {
     document.getElementById('fetchData').addEventListener('click', fetchData);
+
+    // Browse map
+    document.getElementById('browseMapBtn').addEventListener('click', () => openBrowseMap(onBrowseMapSelect, onMapStateSelect, onViewportSites));
+    document.getElementById('browseMapClose').addEventListener('click', () => { closeBrowseMap(); clearViewportSiteSelect(); });
 
     document.getElementById('resetZoom').addEventListener('click', () => {
         if (currentData) renderChart(currentData, currentPercentileData);
@@ -367,8 +397,11 @@ async function init() {
     populateStates();
     setDefaultDates();
 
-    // Wire sidebar controls (passes doSaveSettings callback)
-    initializeEventListeners({ onSaveSettings: doSaveSettings });
+    // Wire sidebar controls
+    initializeEventListeners({
+        onSaveSettings: doSaveSettings,
+        onStateSelect:  (state) => zoomBrowseMapToState(state),
+    });
 
     // Wire main panel controls
     initMainPanelEvents();
@@ -399,6 +432,9 @@ async function init() {
             }
         }
     }
+
+    // Open the browse map as the default landing view
+    openBrowseMap(onBrowseMapSelect, onMapStateSelect, onViewportSites);
 }
 
 document.addEventListener('DOMContentLoaded', init);

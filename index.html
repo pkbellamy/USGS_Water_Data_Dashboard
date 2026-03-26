@@ -36,6 +36,7 @@
                         <button type="button" id="detectParams" class="btn-secondary">Detect</button>
                     </div>
                     <p class="ctrl-hint">Example: 01333000 (Green River at Williamstown)</p>
+                    <button type="button" id="browseMapBtn" class="btn-browse-map">Browse Map</button>
                 </div>
 
                 <!-- Parameter Selection -->
@@ -87,6 +88,16 @@
 
         <!-- Main panel -->
         <main id="main-panel">
+
+            <!-- Browse-map overlay (hidden until Browse Map button is clicked) -->
+            <div id="browseMapOverlay" hidden>
+                <div id="browseMapHeader">
+                    <span id="browseMapTitle">Browse Stream Gages</span>
+                    <button type="button" id="browseMapClose">&#x2715; Cancel</button>
+                </div>
+                <div id="browseMapContainer"></div>
+                <div id="browseMapStatus"></div>
+            </div>
 
             <!-- Site info panel -->
             <div id="siteInfo" class="info-panel" style="display:none;">
