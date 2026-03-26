@@ -5,7 +5,8 @@ import { showError } from './stats.js';
 import { addComparisonSeriesRow, refreshAddSeriesBtn } from './series.js';
 
 // ── Module state ──────────────────────────────────────────────────────────────
-let _fallbackTimer = null;  // pending setTimeout ID for parameter detection fallback
+let _fallbackTimer    = null;  // pending setTimeout ID for parameter detection fallback
+let _detectController = null;  // AbortController for the in-flight fetchAvailableParameters call
 
 // ── State population ──────────────────────────────────────────────────────────
 
@@ -191,12 +192,21 @@ export async function loadSitesForState() {
  */
 export async function detectAvailableParameters(siteNumber) {
     if (_fallbackTimer !== null) { clearTimeout(_fallbackTimer); _fallbackTimer = null; }
-    const paramSelect = document.getElementById('parameterSelect');
+    if (_detectController !== null) { _detectController.abort(); _detectController = null; }
+
+    _detectController = new AbortController();
+    const { signal } = _detectController;
+
+    const paramSelect    = document.getElementById('parameterSelect');
+    const siteInput      = document.getElementById('siteNumber');
+    const detectBtn      = document.getElementById('detectParams');
     paramSelect.disabled = true;
+    siteInput.disabled   = true;
+    detectBtn.disabled   = true;
     paramSelect.innerHTML = '<option value="">Detecting parameters…</option>';
 
     try {
-        const availableParams = await fetchAvailableParameters(siteNumber);
+        const availableParams = await fetchAvailableParameters(siteNumber, signal);
 
         if (availableParams.size === 0) {
             paramSelect.innerHTML = '<option value="">No recognized parameters available</option>';
@@ -226,6 +236,9 @@ export async function detectAvailableParameters(siteNumber) {
         paramSelect.disabled = false;
 
     } catch (error) {
+        // Abort means a newer call superseded this one — silently discard.
+        if (error.name === 'AbortError') return;
+
         console.error('Error detecting parameters:', error);
         // Fallback after 2 seconds: show common defaults
         paramSelect.innerHTML = '<option value="">Error — using defaults</option>';
@@ -238,6 +251,10 @@ export async function detectAvailableParameters(siteNumber) {
                 <option value="00010">Water Temperature (°C)</option>`;
             paramSelect.disabled = false;
         }, 2000);
+    } finally {
+        _detectController = null;
+        siteInput.disabled = false;
+        detectBtn.disabled = false;
     }
 }
 

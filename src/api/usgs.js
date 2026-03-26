@@ -33,7 +33,7 @@ export async function fetchSiteTimeSeries(siteNumber, parameterCode, startDate, 
  * Returns a Map of paramCode → { name, unit } for known parameters only.
  * Returns an empty Map if the site has no data or no recognized parameters.
  */
-export async function fetchAvailableParameters(siteNumber) {
+export async function fetchAvailableParameters(siteNumber, signal) {
     const endDate   = new Date().toISOString().split('T')[0];
     const startDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
     const url = `${BASE_IV}?format=json` +
@@ -41,7 +41,7 @@ export async function fetchAvailableParameters(siteNumber) {
         `&startDT=${startDate}&endDT=${endDate}` +
         `&siteStatus=all`;
 
-    const response = await fetch(url);
+    const response = await fetch(url, { signal });
     if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
 
     const data = await response.json();

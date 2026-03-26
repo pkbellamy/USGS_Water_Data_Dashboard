@@ -53,36 +53,45 @@ describe('buildPercentileBandData', () => {
         // Use local-time constructors to avoid UTC-offset shifting mm-dd keys
         const start = new Date(2024, 0, 1); // Jan 1 local midnight
         const end   = new Date(2024, 0, 3); // Jan 3 local midnight
-        const result = buildPercentileBandData(start, end, pctMap);
-        expect(result).toHaveLength(3);
+        const { data } = buildPercentileBandData(start, end, pctMap);
+        expect(data).toHaveLength(3);
     });
 
     it('each entry has correct percentile values', () => {
         const start = new Date(2024, 0, 1);
         const end   = new Date(2024, 0, 1);
-        const result = buildPercentileBandData(start, end, pctMap);
-        expect(result[0]).toMatchObject({ P10: 10, P25: 25, P75: 75, P90: 90 });
+        const { data } = buildPercentileBandData(start, end, pctMap);
+        expect(data[0]).toMatchObject({ P10: 10, P25: 25, P75: 75, P90: 90 });
     });
 
-    it('skips days not present in the map', () => {
+    it('skips days not present in the map and sets hasGaps', () => {
         const start  = new Date(2024, 0, 1);
         const end    = new Date(2024, 0, 5); // Jan 4 and 5 not in map
-        const result = buildPercentileBandData(start, end, pctMap);
-        expect(result).toHaveLength(3);
+        const { data, hasGaps } = buildPercentileBandData(start, end, pctMap);
+        expect(data).toHaveLength(3);
+        expect(hasGaps).toBe(true);
     });
 
-    it('returns an empty array when no days match', () => {
+    it('hasGaps is false when all days in range are present', () => {
+        const start = new Date(2024, 0, 1);
+        const end   = new Date(2024, 0, 3);
+        const { hasGaps } = buildPercentileBandData(start, end, pctMap);
+        expect(hasGaps).toBe(false);
+    });
+
+    it('returns an empty data array when no days match', () => {
         const start  = new Date(2024, 5, 1); // June 1
         const end    = new Date(2024, 5, 3); // June 3
-        const result = buildPercentileBandData(start, end, pctMap);
-        expect(result).toHaveLength(0);
+        const { data, hasGaps } = buildPercentileBandData(start, end, pctMap);
+        expect(data).toHaveLength(0);
+        expect(hasGaps).toBe(true);
     });
 
     it('result dates are at midnight', () => {
         const start  = new Date(2024, 0, 1, 15, 30); // Jan 1 at 3:30pm
         const end    = new Date(2024, 0, 1, 15, 30);
-        const result = buildPercentileBandData(start, end, pctMap);
-        expect(result[0].date.getHours()).toBe(0);
-        expect(result[0].date.getMinutes()).toBe(0);
+        const { data } = buildPercentileBandData(start, end, pctMap);
+        expect(data[0].date.getHours()).toBe(0);
+        expect(data[0].date.getMinutes()).toBe(0);
     });
 });

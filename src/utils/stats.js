@@ -28,6 +28,7 @@ export function calculateTrend(data) {
  */
 export function buildPercentileBandData(xStart, xEnd, pctMap) {
     const result = [];
+    let skipped = 0;
     const d = new Date(xStart);
     d.setHours(0, 0, 0, 0);
     while (d <= xEnd) {
@@ -35,7 +36,8 @@ export function buildPercentileBandData(xStart, xEnd, pctMap) {
         const dd = String(d.getDate()).padStart(2, '0');
         const p  = pctMap.get(`${mm}-${dd}`);
         if (p) result.push({ date: new Date(d), P10: p.P10, P25: p.P25, P75: p.P75, P90: p.P90 });
+        else skipped++;
         d.setDate(d.getDate() + 1);
     }
-    return result;
+    return { data: result, hasGaps: skipped > 0 };
 }

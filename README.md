@@ -2,7 +2,7 @@
 
 A browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Services API](https://waterservices.usgs.gov/).
 
-**Current version:** 0.20 (2026-03-25)
+**Current version:** 0.24 (2026-03-26)
 
 ---
 
@@ -77,7 +77,7 @@ npm run preview    # serve the dist/ build locally to verify
 ### Run tests
 
 ```bash
-npm test           # Vitest unit test suite (43 tests across utils and parse modules)
+npm test           # Vitest unit test suite (44 tests across utils and parse modules)
 ```
 
 ---
@@ -205,12 +205,39 @@ No known issues.
 
 ## Changelog
 
+### 0.24 — 2026-03-26 — Bug fixes: parameter fetch abort + percentile band gap warning
+
+- Fixed (L5): Site number input and Detect Parameters button are now disabled while `detectAvailableParameters()` is in flight; a new `AbortController` cancels any in-flight fetch when the user changes the site number before the previous fetch completes — the old result is silently discarded instead of overwriting the dropdown
+- Fixed (L6): `buildPercentileBandData` now returns `{ data, hasGaps }` — when the USGS statistics service lacks historical data for some calendar days in the selected range, a small italic annotation is rendered at the bottom of the chart: *"Percentile band incomplete — historical data unavailable for some dates"*
+- Tests: 44 tests (was 43) — added `hasGaps: false` case to `buildPercentileBandData` suite
+
+### 0.23 — 2026-03-25 — Browse map: CONUS insets + viewport→sidebar sync
+
+- Added: AK, HI, and PR shown as interactive inset mini-maps (bottom-left row of the browse map) — same marker cluster, popup, and Load Full Data behavior as the main map; isolated from main map pan/zoom
+- Added: Default map view zooms to CONUS (contiguous 48 states) on open instead of showing the full globe
+- Added: Panning or zooming the browse map auto-updates the sidebar Gage dropdown to show gages visible in the current viewport ("— Visible in map —" mode, up to 150 gages with count header); closing the map clears viewport mode
+
+### 0.22 — 2026-03-25 — Browse map: zoom threshold + bidirectional sidebar sync
+
+- Added: Gages only load when zoom level ≥ 6 — at lower zoom levels a status bar reads "Zoom in to a state to see stream gages", preventing costly nationwide fetches
+- Added: Selecting a state in the sidebar State dropdown now zooms the browse map to that state, highlights it with a dashed rectangle, and loads its gages
+- Added: Selecting a state from the in-map state dropdown also populates the sidebar State and Gage dropdowns (full bidirectional sync)
+
+### 0.21 — 2026-03-25 — Browse map (national gage map)
+
+- Added: Browse Map overlay — opens as the default landing view; plots all active USGS IV stream gages as clustered markers (Leaflet.markercluster) loaded lazily by viewport
+- Added: Hover tooltip shows site name + code; click opens a popup with live current conditions (last 2 h, priority: streamflow → gage height → temperature → other)
+- Added: "Load Full Data →" button in popup — closes the map, populates sidebar controls, detects parameters, and loads the chart
+- Added: Location search (Nominatim/OSM) — floating search box inside map accepts city, town, state, or zip and zooms to the result
+- Added: State zoom dropdown — floating control inside map zooms to any of 52 US jurisdictions and draws a dashed highlight rectangle
+- Added: "Browse Map" button in sidebar always available; "✕ Cancel" closes overlay and returns to dashboard
+
 ### 0.20 — 2026-03-25 — Modular architecture + sidebar layout (refactor)
 
 - Refactored: Migrated from a single monolithic HTML file (~2,800 lines) to a Vite-based project with ES modules
 - New layout: fixed resizable sidebar (left) for all controls; main panel (right) for chart, stats, site info — single-viewport, no vertical scrolling to find controls
 - Extracted modules: `src/constants.js`, `src/utils/{format,stats,parse}.js`, `src/api/{usgs,storage}.js`, `src/ui/{chart,stats,controls,series,map}.js`, `src/main.js`
-- Added: Vitest unit test suite (43 tests) covering format utilities, stats utilities, and USGS response parsing
+- Added: Vitest unit test suite (44 tests) covering format utilities, stats utilities, and USGS response parsing
 - Added: D3 v7 installed via npm (tree-shaken by Vite) instead of bundled inline
 - Sidebar: collapsible (toggle button) and resizable (drag handle)
 - The original `usgs-streamflow-dashboard.html` is preserved in the repo root for reference
@@ -386,7 +413,10 @@ No known issues.
 | ✅ Done | 0.19 | Map B1 — "View on map ↗" external link in Station Information |
 | ✅ Done | 0.19 | Map B2 — inline mini-map popover (Leaflet, lazy-loaded) with gage marker |
 | ✅ Done | 0.20 | Refactor — Vite modules, Vitest tests, sidebar/main-panel layout |
-| Planned | — | Map B3+ — state gage browse map (clickable markers populate site field) |
+| ✅ Done | 0.21 | Map B3+ — national browse map, Leaflet.markercluster, live conditions popups, location search, state zoom |
+| ✅ Done | 0.22 | Browse map UX — zoom threshold (MIN_ZOOM_LOAD=6), bidirectional sidebar↔map state sync |
+| ✅ Done | 0.23 | Browse map UX — CONUS default view, AK/HI/PR inset maps, viewport→sidebar gage list |
+| ✅ Done | 0.24 | Bug fixes — parameter fetch AbortController (L5), percentile band gap annotation (L6) |
 
 ### Deferred / future ideas
 

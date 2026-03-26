@@ -83,9 +83,10 @@ export function renderChart(seriesArray, currentPercentileData) {
 
     // ── Percentile band data (single-series only) ─────────────────────────────
     let pctBandData = null;
+    let pctHasGaps  = false;
     if (!isMulti && currentPercentileData && currentPercentileData !== 'error' && currentPercentileData !== false) {
         const [xStart, xEnd] = d3.extent(allDates);
-        pctBandData = buildPercentileBandData(xStart, xEnd, currentPercentileData);
+        ({ data: pctBandData, hasGaps: pctHasGaps } = buildPercentileBandData(xStart, xEnd, currentPercentileData));
     }
 
     // ── Area gradient (single-series) ─────────────────────────────────────────
@@ -115,6 +116,15 @@ export function renderChart(seriesArray, currentPercentileData) {
         // Normal range: P25–P75
         dataG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-normal')
             .attr('d', bandArea.y0(d => y(d.P25)).y1(d => y(d.P75)));
+
+        if (pctHasGaps) {
+            svg.append('text')
+                .attr('class', 'pct-gap-notice')
+                .attr('x', width)
+                .attr('y', height + margin.bottom - 2)
+                .attr('text-anchor', 'end')
+                .text('* Percentile band incomplete — historical data unavailable for some dates');
+        }
     }
 
     // ── Draw series ───────────────────────────────────────────────────────────

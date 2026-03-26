@@ -831,6 +831,7 @@ html, body {
 .percentile-band { pointer-events: none; }
 .pct-normal { fill: rgba(70, 130, 180, 0.13); }
 .pct-outer  { fill: rgba(70, 130, 180, 0.06); }
+.pct-gap-notice { font-size: 10px; fill: #888; font-style: italic; }
 
 /* ─── Tooltip ─────────────────────────────────────────────────────────────────── */
 .tooltip {
