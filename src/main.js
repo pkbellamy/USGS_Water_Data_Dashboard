@@ -26,6 +26,7 @@ let currentData           = null;  // Array of series | null
 let currentPercentileData = null;  // null | false | 'error' | Map<"MM-DD", {P10..P90}>
 let fetchController       = null;  // AbortController for in-flight requests
 let _multiMethodData      = null;  // { apiData, parameterCode, color, methods[] } when multiple measurement methods exist
+let _fromMap              = false; // true when the current site was selected from the browse map
 
 // ── Settings helpers ──────────────────────────────────────────────────────────
 
@@ -36,6 +37,7 @@ function doSaveSettings() {
         startDate:     document.getElementById('startDate').value,
         endDate:       document.getElementById('endDate').value,
         seriesConfig:  getComparisonSeries().slice(),
+        fromMap:       _fromMap,
     });
 }
 
@@ -387,6 +389,7 @@ async function onBrowseMapSelect(siteCode) {
     document.getElementById('stateSelect').value  = '';
     document.getElementById('siteSelect').value   = '';
     document.getElementById('siteSelect').disabled = true;
+    _fromMap = true;
     doSaveSettings();
     await detectAvailableParameters(siteCode);
     fetchData();
@@ -400,6 +403,8 @@ function initMainPanelEvents() {
 
     // Browse map
     document.getElementById('browseMapBtn').addEventListener('click', () => {
+        _fromMap = false;
+        doSaveSettings();
         clearSavedMapState();  // explicit open always starts fresh at CONUS view
         document.getElementById('backToMapBar').style.display = 'none';
         openBrowseMap(onBrowseMapSelect, onMapStateSelect, onViewportSites);
@@ -453,8 +458,13 @@ async function init() {
 
     // Wire sidebar controls
     initializeEventListeners({
-        onSaveSettings: doSaveSettings,
-        onStateSelect:  (state) => zoomBrowseMapToState(state),
+        onSaveSettings:   doSaveSettings,
+        onStateSelect:    (state) => zoomBrowseMapToState(state),
+        onSiteNumberEdit: () => {
+            _fromMap = false;
+            document.getElementById('backToMapBar').style.display = 'none';
+            // onSaveSettings() is called by controls.js immediately after this callback
+        },
     });
 
     // Wire main panel controls
@@ -484,6 +494,11 @@ async function init() {
                 notice.textContent  = `Restored: ${getParamName(saved.parameterCode)}`;
                 notice.style.display = 'block';
             }
+        }
+
+        if (saved.fromMap === true) {
+            _fromMap = true;
+            document.getElementById('backToMapBar').style.display = 'block';
         }
     }
 

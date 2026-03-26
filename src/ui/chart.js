@@ -40,7 +40,26 @@ export function renderChart(seriesArray, currentPercentileData) {
 
     const margin = { top: 20, right: needsDualY ? 70 : 30, bottom: 70, left: 70 };
     const width  = container.clientWidth - margin.left - margin.right;
-    const height = 420 - margin.top - margin.bottom;
+
+    // Compute available chart height from the container minus all visible siblings.
+    // The legend is display:none at first render, so reserve space for it to avoid overlap.
+    const chartContainerEl = container.parentElement;
+    let siblingsH = 0;
+    for (const child of chartContainerEl.children) {
+        if (child !== container) siblingsH += child.offsetHeight;
+    }
+    // legend.offsetHeight excludes its margin-top (16px); account for it explicitly.
+    // When legend is hidden its offsetHeight is 0, so reserve the full height + margin.
+    const legendEl = document.getElementById('legend');
+    const legendVisible = legendEl && legendEl.offsetHeight > 0;
+    const legendReserve  = legendVisible ? 0  : 76; // hidden: reserve height+margin
+    const legendMargin   = legendVisible ? 16 : 0;  // visible: add the margin-top gap
+    const containerPadding = 26; // 12px top + 14px bottom (.chart-container padding)
+    const availH = Math.max(
+        chartContainerEl.clientHeight - siblingsH - legendMargin - containerPadding - legendReserve,
+        220
+    );
+    const height = availH - margin.top - margin.bottom;
 
     const svgEl = d3.select(container)
         .append('svg')

@@ -2,7 +2,7 @@
 
 A browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Services API](https://waterservices.usgs.gov/).
 
-**Current version:** 0.25 (2026-03-26)
+**Current version:** 0.26 (2026-03-26)
 
 ---
 
@@ -77,7 +77,7 @@ npm run preview    # serve the dist/ build locally to verify
 ### Run tests
 
 ```bash
-npm test           # Vitest unit test suite (44 tests across utils and parse modules)
+npm test           # Vitest unit test suite (43 tests across utils and parse modules)
 ```
 
 ---
@@ -91,6 +91,7 @@ The app has no configuration file. All settings are controlled through the UI an
 - Selected parameter
 - Start and end dates
 - Full comparison series configuration (site, parameter, color for each added series)
+- `fromMap` flag — whether the current site was selected via the Browse Map (controls "← Back to Map" button visibility on reload)
 
 **To reset all saved settings:**
 
@@ -108,9 +109,23 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 
 ## Features
 
+### Browse Map (default landing view)
+- Opens automatically on app start — the national gage map is the starting point
+- All active USGS IV stream gages plotted as clustered markers (Leaflet.markercluster); gages load lazily by viewport at zoom ≥ 6
+- Default view: contiguous 48 states (CONUS fitBounds); Alaska, Hawaii, and Puerto Rico shown as interactive inset mini-maps (bottom-left row)
+- Click a marker → popup with live current conditions (last 2 h; priority: streamflow → gage height → temperature → other) + **Load Full Data →** button
+- **Location search:** floating search box inside the map accepts city, town, state, or zip code and zooms to the result (Nominatim/OSM)
+- **State zoom:** floating dropdown inside the map zooms to any of 52 US jurisdictions and draws a dashed highlight rectangle
+- **Bidirectional sidebar ↔ map sync:**
+  - Selecting a state in the sidebar State dropdown zooms the browse map to that state and loads its gages
+  - Selecting a state from the in-map dropdown also populates the sidebar State and Gage dropdowns
+  - Panning or zooming the map auto-updates the sidebar Gage dropdown to show gages visible in the current viewport (up to 150, with count header)
+- **← Back to Map:** appears in the sidebar after navigating to a chart via the browse map; returns to the map at the same center and zoom; persists across page reloads
+
 ### Site Selection
-- **State → Gage cascade:** Select a US state to load all active streamflow gages, then pick a specific gage from the dropdown.
-- **Direct site entry:** Type a USGS site number directly (e.g., `01333000`, `01329490`) and click **Detect Params** to discover what data is available.
+- **State → Gage cascade:** Select a US state to load all active stream gages, then pick a specific gage from the dropdown.
+- **Direct site entry:** Type a USGS site number directly (e.g., `01333000`, `01329490`) and click **Detect** to discover what data is available.
+- **Parameter auto-filter:** The Parameter dropdown automatically populates with only the measurements available at the selected gage — no manual lookup needed.
 
 ### Parameters Supported
 | Code | Parameter | Unit |
@@ -131,21 +146,24 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 - Custom start/end date pickers
 
 ### Chart
-- Area + line chart with smooth curves (D3.js v7.9.0, bundled inline)
+- Area + line chart with smooth curves (D3.js v7, bundled via Vite)
 - Interactive hover tooltip with date/time, value, timezone, and data qualifiers
 - Mouse and touch support — drag, scroll-wheel zoom, pinch-to-zoom, tap tooltip
 - Zoom In / Zoom Out / Reset buttons
 - Toggleable statistical overlay lines (mean, min, max)
+- Toggleable historical percentile bands (P10/P25/P75/P90) — normal range shaded medium blue, low/high ranges lighter
 - Data quality qualifier banner (provisional, estimated, ice-affected, etc.)
+- **Single-viewport layout:** the chart, stats, and site info all fit on screen without scrolling; chart height fills available space dynamically
 
 ### Comparison Mode
 - **+ Add Series** button adds up to 3 additional series (4 total)
 - Each series has its own site number, parameter, and color swatch
 - Supports **multi-parameter** (same site, different params) and **multi-site** (same param, different sites) comparisons
 - Multi-series chart uses lines only (no area fill), with a distinct color per series: blue, orange, green, red
-- **Dual Y-axes** when series have different units (e.g. ft³/s vs °C)
+- **Dual Y-axes** when series have different units (e.g. ft³/s vs °C); tooltip shows `(L)` / `(R)` axis labels per row
 - Tooltip shows all series values stacked at the hovered time
 - All series share the same date range; fetched in parallel
+- Removing a series requires two clicks — first click shows a 3-second "Remove?" confirmation state
 
 ### Export
 - **Export CSV** — site, parameter, datetime (with timezone), value, unit, qualifiers; in comparison mode a `series` column identifies each series
@@ -154,12 +172,12 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 - Entirely client-side — no data leaves the browser
 
 ### Panels
-- **Stats:** Mean, minimum, maximum, median for the selected period
-- **Site Info:** Site number, name, lat/lon, county, HUC code
+- **Stats:** Mean, minimum, maximum, median, trend (Rising/Falling/Steady), last reading time, and condition vs historical percentiles (Much Above / Above / Near / Below / Much Below Normal)
+- **Site Info:** Site number, name, lat/lon, county, HUC code; View on map ↗ external link; Show mini-map inline Leaflet popover
 - **Additional Parameters:** Latest readings for all other parameters available at the same site
 
 ### Persistence
-- Last-used site number, parameter, date range, and full comparison series config are saved to `localStorage` and restored on reload
+- Last-used site number, parameter, date range, comparison series config, and whether the site was selected via the Browse Map are saved to `localStorage` and restored on reload
 
 ---
 
@@ -168,10 +186,11 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 | Library | Version | How loaded | Purpose |
 |---------|---------|------------|---------|
 | [D3.js](https://d3js.org/) | v7+ | npm (bundled by Vite) | Charts, scales, axes, zoom |
-| [Leaflet](https://leafletjs.com/) | 1.9.4 | CDN (lazy, on first map open) | Mini-map popover |
+| [Leaflet](https://leafletjs.com/) | 1.9.4 | CDN (lazy, on first map open) | Browse map + mini-map popover |
+| [Leaflet.markercluster](https://github.com/Leaflet/Leaflet.markercluster) | 1.5.3 | CDN (lazy, with Leaflet) | Gage marker clustering on browse map |
 | [Google Fonts](https://fonts.google.com/) | — | CDN (display only) | Inter, Courier Prime |
 
-> Google Fonts and Leaflet are cosmetic / on-demand. If unavailable, the browser falls back to system fonts and the mini-map button shows an error — all other features work normally.
+> Google Fonts, Leaflet, and Leaflet.markercluster are cosmetic / on-demand. If unavailable, the browser falls back to system fonts and map features show an error — all chart and data features work normally.
 
 ---
 
@@ -180,8 +199,11 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 **State → gage dropdown is empty or fails to load**
 Make sure you are running the app via `npm run dev` (or `npm run build && npm run preview`) rather than opening the HTML file directly. The USGS site service occasionally has transient availability issues — try again in a few seconds.
 
+**State → gage dropdown truncates mid-alphabet for large states**
+The USGS sites API returns a limited number of results per request. For states with many gages the list may be cut off. This is a known issue (B1) — pagination or a raised result cap is planned.
+
 **"No data found" for a site and parameter**
-Not every site measures every parameter. Use **Detect Params** after entering a site number to see what is actually available at that site, then select from the populated dropdown.
+Not every site measures every parameter. Use **Detect** after entering a site number to see what is actually available at that site, then select from the populated dropdown.
 
 **Fetch timed out**
 Requests time out after 30 seconds. Large date ranges (> 60 days) return a high volume of data and are most likely to hit this limit. Try a shorter date range, or retry — USGS API availability can vary.
@@ -199,11 +221,28 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 
 ## Known Issues
 
-No known issues.
+| ID | Description |
+|----|-------------|
+| B1 | State → Stream Gage dropdown truncates mid-alphabet for high-gage-count states — USGS API result cap is being hit. Pagination or a raised limit is planned. |
+| U12 | "← Back to Map" / "Browse Map" buttons open the map at the default CONUS view when a gage was selected via the State dropdown (not the map). Ideally the map would center on the selected gage's location. |
 
 ---
 
 ## Changelog
+
+### 0.26 — 2026-03-26 — Layout and UX fixes
+
+**Sidebar:**
+- Fixed (U9): "Load Data" button moved to a pinned `#sidebar-footer` div (sibling of the scrollable `#sidebar-content`, `flex-shrink: 0`); always visible at the bottom of the sidebar regardless of how many comparison series rows are open
+- Fixed (U10): "← Back to Map" button moved from the main panel (where it scrolled out of view) into the sidebar Site Selection section, directly below the Browse Map button; `fromMap` flag persisted in `localStorage` and restored on page reload so the button reappears correctly after a refresh; button is cleared when the user manually edits the site number input
+
+**Chart page layout:**
+- Fixed (U11): Chart page now fits a single viewport without scrolling — `.chart-container` receives `flex: 1` in the main panel column, and the SVG height is computed dynamically from the available space rather than being hardcoded at 420px
+- Fixed: SVG height calculation now correctly accounts for the legend's `margin-top` (16px gap was not included in `offsetHeight`, causing the chart to slightly overlap the legend on first render); a 76px reserve is applied when the legend is hidden at render time
+- Compacted: Station Information panel — padding reduced, `info-grid` changed to explicit `1fr 2fr 1fr 1fr 1fr 1fr` column template (Site Name gets double width; the five short-value fields are narrower), info cell padding and value font size reduced
+- Compacted: Statistics panel — padding, grid gap, label margin, and value font size all reduced
+- Compacted: Data Quality Notice — padding and margin reduced
+- Added `flex-shrink: 0` to all fixed-height elements inside `.chart-container` (zoom controls, chart title, notices, legend) and `#additionalParams` capped at `max-height: 130px` with internal scroll
 
 ### 0.25 — 2026-03-26 — UX improvements + map fixes
 
@@ -224,7 +263,7 @@ No known issues.
 
 - Fixed (L5): Site number input and Detect Parameters button are now disabled while `detectAvailableParameters()` is in flight; a new `AbortController` cancels any in-flight fetch when the user changes the site number before the previous fetch completes — the old result is silently discarded instead of overwriting the dropdown
 - Fixed (L6): `buildPercentileBandData` now returns `{ data, hasGaps }` — when the USGS statistics service lacks historical data for some calendar days in the selected range, a small italic annotation is rendered at the bottom of the chart: *"Percentile band incomplete — historical data unavailable for some dates"*
-- Tests: 44 tests (was 43) — added `hasGaps: false` case to `buildPercentileBandData` suite
+- Tests: 43 tests — added `hasGaps: false` case to `buildPercentileBandData` suite
 
 ### 0.23 — 2026-03-25 — Browse map: CONUS insets + viewport→sidebar sync
 
@@ -252,7 +291,7 @@ No known issues.
 - Refactored: Migrated from a single monolithic HTML file (~2,800 lines) to a Vite-based project with ES modules
 - New layout: fixed resizable sidebar (left) for all controls; main panel (right) for chart, stats, site info — single-viewport, no vertical scrolling to find controls
 - Extracted modules: `src/constants.js`, `src/utils/{format,stats,parse}.js`, `src/api/{usgs,storage}.js`, `src/ui/{chart,stats,controls,series,map}.js`, `src/main.js`
-- Added: Vitest unit test suite (44 tests) covering format utilities, stats utilities, and USGS response parsing
+- Added: Vitest unit test suite (43 tests) covering format utilities, stats utilities, and USGS response parsing
 - Added: D3 v7 installed via npm (tree-shaken by Vite) instead of bundled inline
 - Sidebar: collapsible (toggle button) and resizable (drag handle)
 - The original `usgs-streamflow-dashboard.html` is preserved in the repo root for reference
@@ -409,7 +448,7 @@ No known issues.
 
 ---
 
-## Roadmap / Ideas
+## Roadmap
 
 | Status | Version | Feature |
 |--------|---------|---------|
@@ -433,16 +472,26 @@ No known issues.
 | ✅ Done | 0.23 | Browse map UX — CONUS default view, AK/HI/PR inset maps, viewport→sidebar gage list |
 | ✅ Done | 0.24 | Bug fixes — parameter fetch AbortController (L5), percentile band gap annotation (L6) |
 | ✅ Done | 0.25 | UX improvements (U2–U8) + map fixes: stream-only filter, consolidated popup, Back to Map |
+| ✅ Done | 0.26 | Layout fixes — pinned Load Data (U9), Back to Map in sidebar (U10), single-viewport chart (U11), compacted info/stats panels, SVG height fix |
 
-### Deferred / future ideas
+### Open bugs
 
-| Priority | Item |
-|----------|------|
-| Low | Refactor `fetchData()` — currently ~199 lines; worth splitting into smaller functions, but deferred due to regression risk |
-| Low | Undo for comparison series removal — clicking × removes instantly; low value since re-adding is trivial |
-| Low | "Back to map" — after drilling into a gage's chart via the browse map, allow returning to the map in the same state (center, zoom, open popup) it was in when "Load Full Data" was clicked |
-| Low | "Load Data" button scrolls off-screen on tall viewports (confirmed on 4K) — sidebar content overflows its height; fix by making sidebar independently scrollable or pinning the button sticky at the bottom |
-| Low | EnviroDIY Mayfly datalogger stations — add as an additional map/data layer alongside USGS gages; requires investigating their API/data format and integrating into the chart and stats flow |
+| ID | Description |
+|----|-------------|
+| B1 | State → Stream Gage dropdown truncates mid-alphabet for large states — USGS API result cap exceeded; fix: paginate or raise limit |
+| U12 | Browse Map / Back to Map opens at CONUS view when gage was selected via State dropdown (not the map) — should center on gage location |
+
+### Future features
+
+| Priority | Feature |
+|----------|---------|
+| Medium | **Click state on browse map** — overlay US state boundary GeoJSON; clicking a state highlights it and populates the sidebar State + Gage dropdowns (completes two-way map↔sidebar sync) |
+| Medium | **Rectangle area selection on browse map** — drag to draw a bounding box, zoom to area, sidebar gage list reflects visible gages (extends existing viewport→sidebar sync) |
+| Low | **Marker color by flow condition** — color-code browse map markers by above/below/normal; requires upfront fetch for all visible gages |
+| Low | **Persist map center/zoom** — remember last browse map position in localStorage across sessions |
+| Low | **Search/filter gages by name** within browse map |
+| Low | **EnviroDIY Mayfly datalogger stations** — additional map/data layer alongside USGS gages; requires API investigation |
+| Low | Refactor `fetchData()` — currently ~200 lines; split into smaller functions (deferred due to regression risk) |
 
 ---
 
@@ -455,5 +504,6 @@ All data is fetched live from the USGS Water Services API. No data is stored or 
 | `https://waterservices.usgs.gov/nwis/iv/` | Instantaneous values — timeseries data for chart and export |
 | `https://waterservices.usgs.gov/nwis/site/` | Site metadata — gage enumeration by state, parameter detection, site info (name, lat/lon, county, HUC) |
 | `https://waterservices.usgs.gov/nwis/stat/` | Historical daily statistics — P10/P25/P75/P90 percentile bands by calendar day (fetched asynchronously after primary data loads) |
+| `https://nominatim.openstreetmap.org/search` | Geocoding — location search in the browse map (city/town/state/zip → coordinates) |
 
 See the [USGS Water Services documentation](https://waterservices.usgs.gov/docs/) for API details and terms of use.

@@ -96,7 +96,7 @@ All three open questions are resolved:
 | Percentile fix C1+C2 | Bands no longer expand y-axis; "Show Percentile Bands" checkbox added | v0.19 | ✅ Done |
 | Map B1 | "View on map" external link in Site Info panel using existing lat/lon — zero-cost baseline | v0.19 | ✅ Done |
 | Map B2 | Inline mini-map popover (Leaflet via CDN, lazy-loaded); toggle button beside "View on map"; marker at gage location; Escape/outside-click/× to close | v0.19 | ✅ Done |
-| Map B3+ | State gage browse map — all gages as clickable markers; clicking populates site field and triggers load | — | Pending |
+| Map B3+ | State gage browse map — all gages as clickable markers; clicking populates site field and triggers load | v0.21–v0.23 | ✅ Done |
 
 ---
 
@@ -128,9 +128,9 @@ Observed with: site 01329490, Streamflow (00060), 24h view.
 
 **C2** (separate toggle) is the right follow-up if users want the ability to "zoom out and see the full historical picture" on demand.
 
-### Decision needed before next session
+### Decision (resolved v0.19)
 
-Confirm approach (C1 alone, C1 + C2, or another combination) before implementation begins.
+C1 + C2 both implemented. Bands clip to the data range (C1); a separate "Show Percentile Bands" checkbox controls visibility (C2).
 
 ---
 
@@ -153,3 +153,64 @@ Remaining steady
 ```
 
 This is the target UX for Feature A2 (full statistical context).
+
+---
+
+## Map Enhancements — Future Features (2026-03-26)
+
+### Feature: Click state on browse map to select it
+
+**Request:** Clicking a US state polygon on the browse map should highlight the state and populate the sidebar State + Stream Gage dropdowns — the same result as choosing from the sidebar State dropdown, but driven from the map.
+
+**What already exists:** `zoomBrowseMapToState(stateCode)` pans and zooms the browse map when the sidebar state dropdown changes. This feature completes the two-way sync.
+
+**Implementation sketch:**
+- Overlay a US states GeoJSON layer on the browse map (low-res boundaries — Census TIGER simplified or a CDN-hosted topojson, ~100 KB)
+- On click, read the state FIPS/abbrev from the feature properties, set `#stateSelect.value`, call `loadSitesForState()`
+- Highlight the clicked polygon via Leaflet `setStyle`; clear highlight when a different state is clicked or map returns to CONUS view
+
+**Status:** Planned
+
+---
+
+### Feature: Rectangle area selection on browse map
+
+**Request:** User wants to click-drag to draw a bounding box on the map, zoom to that area, and have the sidebar Stream Gage dropdown populate with gages within the selection.
+
+**What already exists:** The browse map already updates the sidebar viewport gage list when zooming/panning (via `_viewport` pseudo-option + `updateSiteSelectFromViewport`). The new piece is an explicit drag-to-select rectangle tool.
+
+**Implementation sketch:**
+- Add a Leaflet draw toolbar (Leaflet.draw plugin) or implement a lightweight custom mousedown/mousemove/mouseup rect overlay
+- On selection complete: `map.fitBounds(drawnRect)`, which triggers the existing viewport→sidebar sync automatically
+- Consider whether this replaces or supplements the current zoom-based sync (likely supplements — both paths call the same `_notifyViewportSites`)
+
+**Status:** Planned
+
+---
+
+### Feature: Back to Map shows gage location when selected via state dropdown (U12)
+
+**Request:** When a gage was selected via the State → Stream Gage dropdown (not via the browse map), clicking Browse Map or Back to Map should open the map centered on that gage's location rather than the default CONUS view.
+
+**What already exists:** When a gage is selected via the browse map, `onBrowseMapSelect` saves the map position and the Back to Map button restores it. For state-dropdown selections the saved map position is stale or absent.
+
+**Implementation sketch:**
+- The gage's lat/lon is already fetched as part of `displaySiteInfo` (from the USGS site API response)
+- Cache the lat/lon in a module-level variable (e.g. `_currentSiteLatLon`) whenever `displaySiteInfo` runs
+- When `openBrowseMap` is called without a saved position, use `_currentSiteLatLon` (if available) as the initial center with a reasonable zoom level (e.g. 10)
+- No additional API call required — coordinates are already in the loaded data
+
+**Status:** Planned
+
+---
+
+### Feature: EnviroDIY Mayfly datalogger stations
+
+**Request:** Add EnviroDIY Mayfly stations as an additional map/data layer alongside USGS gages, integrated into the browse map and chart/stats flow.
+
+**Investigation needed:**
+- EnviroDIY API endpoint, authentication model, and data format
+- Whether real-time data is available and in a format compatible with the existing chart pipeline
+- How to visually distinguish Mayfly markers from USGS markers on the browse map
+
+**Status:** Requires API investigation before planning

@@ -264,9 +264,9 @@ export async function detectAvailableParameters(siteNumber) {
 
 /**
  * Wire up all sidebar control event listeners.
- * @param {{ onSaveSettings: Function, onStateSelect?: Function }} callbacks
+ * @param {{ onSaveSettings: Function, onStateSelect?: Function, onSiteNumberEdit?: Function }} callbacks
  */
-export function initializeEventListeners({ onSaveSettings, onStateSelect }) {
+export function initializeEventListeners({ onSaveSettings, onStateSelect, onSiteNumberEdit }) {
     _onStateSelect = onStateSelect ?? null;
     // State select → load sites
     document.getElementById('stateSelect').addEventListener('change', loadSitesForState);
@@ -286,6 +286,7 @@ export function initializeEventListeners({ onSaveSettings, onStateSelect }) {
             document.getElementById('siteSelect').value   = '';
             document.getElementById('siteSelect').disabled = true;
         }
+        if (onSiteNumberEdit) onSiteNumberEdit();
         onSaveSettings();
     });
 

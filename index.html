@@ -37,6 +37,9 @@
                     </div>
                     <p class="ctrl-hint">Example: 01333000 (Green River at Williamstown)</p>
                     <button type="button" id="browseMapBtn" class="btn-browse-map">Browse Map</button>
+                    <div id="backToMapBar" style="display:none;">
+                        <button type="button" id="backToMapBtn">← Back to Map</button>
+                    </div>
                 </div>
 
                 <!-- Parameter Selection -->
@@ -77,10 +80,14 @@
                         <input type="checkbox" id="showBands" checked>
                         Percentile bands
                     </label>
-                    <button id="fetchData" type="button" class="btn-primary">Load Data</button>
                 </div>
 
             </div><!-- #sidebar-content -->
+
+            <div id="sidebar-footer">
+                <button id="fetchData" type="button" class="btn-primary">Load Data</button>
+            </div>
+
         </aside>
 
         <!-- Drag handle for resizing sidebar -->
@@ -97,11 +104,6 @@
                 </div>
                 <div id="browseMapContainer"></div>
                 <div id="browseMapStatus"></div>
-            </div>
-
-            <!-- Back to Map button — shown after navigating to a chart from the browse map -->
-            <div id="backToMapBar" style="display:none;">
-                <button type="button" id="backToMapBtn">← Back to Map</button>
             </div>
 
             <!-- Site info panel -->
