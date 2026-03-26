@@ -25,6 +25,18 @@ function buildParamOptions(selectedCode) {
 
 // ── Exports ────────────────────────────────────────────────────────────────────
 
+/**
+ * Remove any comparison series rows where the site number is empty.
+ * Called before fetchData() to keep the UI tidy.
+ */
+export function pruneEmptySeriesRows() {
+    const container = document.getElementById('comparisonSeriesContainer');
+    container.querySelectorAll('.comparison-series-row').forEach(row => {
+        const input = row.querySelector('.series-site-input');
+        if (!input?.value.trim()) row.querySelector('.remove-series-btn').click();
+    });
+}
+
 /** Enable / disable the "Add Series" button based on current count. */
 export function refreshAddSeriesBtn() {
     const btn = document.getElementById('addSeriesBtn');
@@ -70,8 +82,18 @@ export function addComparisonSeriesRow(siteNumber, paramCode, onSaveSettings) {
         comparisonSeries[parseInt(row.dataset.seriesIdx)].paramCode = e.target.value;
         onSaveSettings?.();
     });
-    row.querySelector('.remove-series-btn').addEventListener('click', () => {
-        removeComparisonSeriesRow(row, onSaveSettings);
+    row.querySelector('.remove-series-btn').addEventListener('click', function () {
+        if (this.classList.contains('remove-pending')) {
+            removeComparisonSeriesRow(row, onSaveSettings);
+        } else {
+            this.classList.add('remove-pending');
+            this.textContent = 'Remove?';
+            const timer = setTimeout(() => {
+                this.classList.remove('remove-pending');
+                this.textContent = '×';
+            }, 3000);
+            this.dataset.removeTimer = timer;
+        }
     });
 
     container.appendChild(row);
@@ -84,6 +106,8 @@ export function addComparisonSeriesRow(siteNumber, paramCode, onSaveSettings) {
  * @param {Function}    onSaveSettings
  */
 export function removeComparisonSeriesRow(row, onSaveSettings) {
+    const btn = row.querySelector('.remove-series-btn');
+    if (btn?.dataset.removeTimer) clearTimeout(parseInt(btn.dataset.removeTimer));
     const idx = parseInt(row.dataset.seriesIdx);
     comparisonSeries.splice(idx, 1);
     row.remove();

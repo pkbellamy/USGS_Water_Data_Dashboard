@@ -137,7 +137,7 @@ export async function loadSitesForState() {
         .querySelector('.error')?.remove();
 
     try {
-        const url = `https://waterservices.usgs.gov/nwis/site/?format=rdb&stateCd=${state}&hasDataTypeCd=iv&siteStatus=active`;
+        const url = `https://waterservices.usgs.gov/nwis/site/?format=rdb&stateCd=${state}&hasDataTypeCd=iv&siteStatus=active&siteTypeCd=ST,ST-CA,ST-DCH,ST-TS`;
         const response = await fetch(url);
         if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
 
@@ -203,6 +203,7 @@ export async function detectAvailableParameters(siteNumber) {
     paramSelect.disabled = true;
     siteInput.disabled   = true;
     detectBtn.disabled   = true;
+    detectBtn.classList.add('detecting');
     paramSelect.innerHTML = '<option value="">Detecting parameters…</option>';
 
     try {
@@ -255,6 +256,7 @@ export async function detectAvailableParameters(siteNumber) {
         _detectController = null;
         siteInput.disabled = false;
         detectBtn.disabled = false;
+        detectBtn.classList.remove('detecting');
     }
 }
 

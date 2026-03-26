@@ -83,14 +83,18 @@ let _stateHighlight    = null;  // L.rectangle for the current sidebar-selected 
 let _insetMaps         = [];    // [{ map, clusterGroup, code, deactivate }] for AK/HI/PR
 let _insetWrapper      = null;  // wrapper div holding all three insets
 let _onViewportSites   = null;  // called with (sites, totalCount) on each moveend
+let _savedMapState     = null;  // { center, zoom } captured when closing via Load Full Data
 const _siteIndex     = new Map(); // siteCode → { name, lat, lon } for main-map gages
 const _loadedStates  = new Set(); // states whose gages are already on the map
 const _pendingStates = new Set(); // states whose fetch is in-flight
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
-/** Close the browse-map overlay and destroy the Leaflet instance. */
-export function closeBrowseMap() {
+/**
+ * Close the browse-map overlay and destroy the Leaflet instance.
+ * @param {boolean} [saveState] — if true, capture center/zoom for Back to Map restore
+ */
+export function closeBrowseMap(saveState = false) {
     const overlay   = document.getElementById('browseMapOverlay');
     const container = document.getElementById('browseMapContainer');
     if (overlay)  overlay.hidden = true;
@@ -102,7 +106,11 @@ export function closeBrowseMap() {
     _insetMaps    = [];
     _insetWrapper?.remove();
     _insetWrapper = null;
-    if (_map) { _map.remove(); _map = null; }
+    if (_map) {
+        if (saveState) _savedMapState = { center: _map.getCenter(), zoom: _map.getZoom() };
+        _map.remove();
+        _map = null;
+    }
     _clusterGroup      = null;
     _onSelect          = null;
     _onMapStateSelect  = null;
@@ -111,6 +119,11 @@ export function closeBrowseMap() {
     _siteIndex.clear();
     _loadedStates.clear();
     _pendingStates.clear();
+}
+
+/** Clear any saved map state so the next openBrowseMap() opens fresh at CONUS view. */
+export function clearSavedMapState() {
+    _savedMapState = null;
 }
 
 /**
@@ -165,7 +178,7 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
         const btn = e.target.closest('[data-load-site]');
         if (btn && _onSelect) {
             const cb = _onSelect;
-            closeBrowseMap();
+            closeBrowseMap(true);  // save center/zoom for Back to Map
             cb(btn.dataset.loadSite);
         }
     };
@@ -190,8 +203,12 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
     _clusterGroup = L.markerClusterGroup({ chunkedLoading: true });
     _map.addLayer(_clusterGroup);
 
-    // 48 contiguous states — AK/HI/PR shown in insets below
-    _map.fitBounds([[24.5, -124.8], [49.4, -66.9]], { padding: [10, 10] });
+    // Restore previous position if returning via Back to Map; otherwise default to CONUS
+    if (_savedMapState) {
+        _map.setView(_savedMapState.center, _savedMapState.zoom);
+    } else {
+        _map.fitBounds([[24.5, -124.8], [49.4, -66.9]], { padding: [10, 10] });
+    }
     _map.invalidateSize();
 
     // Add search box as a floating control (top-left, inside the map)
@@ -307,7 +324,7 @@ function _createInsets() {
             const btn = e.target.closest('[data-load-site]');
             if (btn && _onSelect) {
                 const cb = _onSelect;
-                closeBrowseMap();
+                closeBrowseMap(true);  // save center/zoom for Back to Map
                 cb(btn.dataset.loadSite);
             }
         });
@@ -471,12 +488,6 @@ function _addSitesToCluster(sites, targetCluster = _clusterGroup) {
             weight: 1.5, opacity: 1, fillOpacity: 0.8,
         });
 
-        m.bindTooltip(
-            `<strong>${escapeHtml(site.name)}</strong><br>` +
-            `<span style="font-family:monospace;font-size:0.9em">${escapeHtml(site.code)}</span>`,
-            { direction: 'top', offset: [0, -8] }
-        );
-
         m.bindPopup(_loadingPopupHtml(site), { minWidth: 210, maxWidth: 300 });
 
         m.on('popupopen', async () => {
@@ -589,7 +600,8 @@ async function _geocode(query) {
 
 async function _fetchSitesWithCoords(state) {
     const url = `https://waterservices.usgs.gov/nwis/site/?format=rdb` +
-        `&stateCd=${encodeURIComponent(state)}&hasDataTypeCd=iv&siteStatus=active`;
+        `&stateCd=${encodeURIComponent(state)}&hasDataTypeCd=iv&siteStatus=active` +
+        `&siteTypeCd=ST,ST-CA,ST-DCH,ST-TS`;
     const resp = await fetch(url);
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
 

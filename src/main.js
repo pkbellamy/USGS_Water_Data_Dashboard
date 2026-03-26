@@ -10,10 +10,10 @@ import {
     displayQualifierNotice, displayAdditionalParameters,
 } from './ui/stats.js';
 import { openMiniMap, closeMiniMap } from './ui/map.js';
-import { openBrowseMap, closeBrowseMap, zoomBrowseMapToState } from './ui/browseMap.js';
+import { openBrowseMap, closeBrowseMap, zoomBrowseMapToState, clearSavedMapState } from './ui/browseMap.js';
 import {
     getComparisonSeries, clearComparisonSeries,
-    addComparisonSeriesRow, refreshAddSeriesBtn,
+    addComparisonSeriesRow, refreshAddSeriesBtn, pruneEmptySeriesRows,
 } from './ui/series.js';
 import {
     populateStates, setDefaultDates, detectAvailableParameters,
@@ -25,6 +25,7 @@ import {
 let currentData           = null;  // Array of series | null
 let currentPercentileData = null;  // null | false | 'error' | Map<"MM-DD", {P10..P90}>
 let fetchController       = null;  // AbortController for in-flight requests
+let _multiMethodData      = null;  // { apiData, parameterCode, color, methods[] } when multiple measurement methods exist
 
 // ── Settings helpers ──────────────────────────────────────────────────────────
 
@@ -96,9 +97,46 @@ function appendRetryBtn() {
     errEl.appendChild(btn);
 }
 
+// ── Multiple-method notice helper ─────────────────────────────────────────────
+
+function _renderMethodNotice() {
+    if (!_multiMethodData) return;
+    const { methods, activeIndex } = _multiMethodData;
+    const noticeEl = document.getElementById('multipleSeriesNotice');
+    const btns = methods.map(m => {
+        const active = m.index === activeIndex ? ' method-btn-active' : '';
+        return `<button type="button" class="method-btn${active}" data-method-index="${m.index}">${escapeHtml(m.label)}</button>`;
+    }).join(' ');
+    noticeEl.className = 'info-notice';
+    noticeEl.innerHTML = `<strong>Multiple measurement methods available</strong><br>${btns}`;
+    noticeEl.style.display = 'block';
+
+    noticeEl.querySelectorAll('.method-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const idx = parseInt(btn.dataset.methodIndex);
+            if (idx === _multiMethodData.activeIndex) return;
+            _multiMethodData.activeIndex = idx;
+            const { apiData, parameterCode, color } = _multiMethodData;
+            try {
+                const parsed = parseSeriesFromResponse(apiData, parameterCode, color, idx);
+                currentData[0] = parsed;
+                renderChart(currentData, currentPercentileData);
+                if (document.getElementById('showStats').checked) {
+                    displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
+                }
+            } catch (e) {
+                showError(`Could not switch method: ${e.message}`);
+            }
+            _renderMethodNotice();
+        });
+    });
+}
+
 // ── Main data fetch orchestrator ──────────────────────────────────────────────
 
 async function fetchData() {
+    pruneEmptySeriesRows();
+
     const siteNumber    = document.getElementById('siteNumber').value.trim()
                        || document.getElementById('siteSelect').value;
     const parameterCode = document.getElementById('parameterSelect').value;
@@ -199,20 +237,19 @@ async function fetchData() {
         const isMulti  = currentData.length > 1;
 
         // Multiple-method notice (single-series only, no other failures shown)
+        _multiMethodData = null;
         if (!isMulti && failedSeries.length === 0) {
-            const primaryApi     = parsedSeries[0].apiData;
+            const primaryApi        = parsedSeries[0].apiData;
             const allMatchingSeries = primaryApi.value.timeSeries.filter(
                 ts => ts.variable.variableCode[0].value === parameterCode
             );
             if (allMatchingSeries.length > 1) {
-                const descs = allMatchingSeries.map((ts, j) => {
+                const methods = allMatchingSeries.map((ts, j) => {
                     const method = ts.values[0]?.method?.[0]?.methodDescription?.trim();
-                    return `${j + 1}. ${escapeHtml(method || ts.variable.variableName)}`;
+                    return { label: method || ts.variable.variableName, index: j };
                 });
-                const noticeEl = document.getElementById('multipleSeriesNotice');
-                noticeEl.className = 'info-notice';
-                noticeEl.innerHTML = `<strong>Multiple series found (${allMatchingSeries.length}).</strong> Displaying first. Others: ${descs.slice(1).join(', ')}.`;
-                noticeEl.style.display = 'block';
+                _multiMethodData = { apiData: primaryApi, parameterCode, color: SERIES_COLORS[0], methods, activeIndex: 0 };
+                _renderMethodNotice();
             }
         }
 
@@ -353,6 +390,7 @@ async function onBrowseMapSelect(siteCode) {
     doSaveSettings();
     await detectAvailableParameters(siteCode);
     fetchData();
+    document.getElementById('backToMapBar').style.display = 'block';
 }
 
 // ── Main panel event wiring ───────────────────────────────────────────────────
@@ -361,8 +399,18 @@ function initMainPanelEvents() {
     document.getElementById('fetchData').addEventListener('click', fetchData);
 
     // Browse map
-    document.getElementById('browseMapBtn').addEventListener('click', () => openBrowseMap(onBrowseMapSelect, onMapStateSelect, onViewportSites));
+    document.getElementById('browseMapBtn').addEventListener('click', () => {
+        clearSavedMapState();  // explicit open always starts fresh at CONUS view
+        document.getElementById('backToMapBar').style.display = 'none';
+        openBrowseMap(onBrowseMapSelect, onMapStateSelect, onViewportSites);
+    });
     document.getElementById('browseMapClose').addEventListener('click', () => { closeBrowseMap(); clearViewportSiteSelect(); });
+
+    // Back to Map — returns to browse map at the saved position
+    document.getElementById('backToMapBtn').addEventListener('click', () => {
+        document.getElementById('backToMapBar').style.display = 'none';
+        openBrowseMap(onBrowseMapSelect, onMapStateSelect, onViewportSites);
+    });
 
     document.getElementById('resetZoom').addEventListener('click', () => {
         if (currentData) renderChart(currentData, currentPercentileData);

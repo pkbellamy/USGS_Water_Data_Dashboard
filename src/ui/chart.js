@@ -309,7 +309,8 @@ export function renderChart(seriesArray, currentPercentileData) {
                     if (si === 0) headerDate = d.date;
                     focusGroups[si].attr('transform', `translate(${_currentX(d.date)},${ys(d.value)})`);
                     focusGroups[si].style('display', null);
-                    return `<div class="tooltip-value" style="color:${s.color};">${escapeHtml(s.siteName)}: ${d.value.toFixed(2)} ${getParamUnit(s.parameterCode)}</div>`;
+                    const axisLabel = needsDualY ? (si === 0 ? ' <span class="tooltip-axis">(L)</span>' : ' <span class="tooltip-axis">(R)</span>') : '';
+                    return `<div class="tooltip-value" style="color:${s.color};">${escapeHtml(s.siteName)}: ${d.value.toFixed(2)} ${getParamUnit(s.parameterCode)}${axisLabel}</div>`;
                 });
 
                 if (!headerDate) return;

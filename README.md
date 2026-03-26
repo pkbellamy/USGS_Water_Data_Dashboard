@@ -2,7 +2,7 @@
 
 A browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Services API](https://waterservices.usgs.gov/).
 
-**Current version:** 0.24 (2026-03-26)
+**Current version:** 0.25 (2026-03-26)
 
 ---
 
@@ -204,6 +204,21 @@ No known issues.
 ---
 
 ## Changelog
+
+### 0.25 — 2026-03-26 — UX improvements + map fixes
+
+**UX improvements:**
+- Fixed (U5): Spinning indicator on "Detect" button while parameter detection is in flight; site number input and button disabled to prevent concurrent requests
+- Fixed (U8): "Percentile bands" checkbox now has a hover tooltip explaining P10/P25/P75/P90 ranges
+- Fixed (U7): Empty comparison series rows are silently pruned when "Load Data" is clicked
+- Fixed (U6): Multi-series tooltip shows `(L)` / `(R)` axis labels per row when dual Y-axes are active
+- Fixed (U3): Removing a comparison series now requires two clicks — first click shows "Remove?" confirmation state for 3 seconds; second click confirms
+- Fixed (U2): When a site has multiple measurement methods for the same parameter, the notice now shows clickable method buttons instead of plain text; switching re-renders the chart from cached data without re-fetching; `parseSeriesFromResponse` accepts an optional `seriesIndex` parameter
+
+**Map fixes:**
+- Fixed: Browse map and sidebar gage dropdowns now filter to stream/river sites only (`siteTypeCd=ST,ST-CA,ST-DCH,ST-TS`) — groundwater wells, atmosphere stations, and other non-stream site types are excluded
+- Fixed: Marker hover tooltip removed from browse map — click popup already shows site name, code, live conditions, and Load Full Data button; consolidates to a single interaction
+- Added: "← Back to Map" button appears in the main panel after navigating to a chart via the browse map — returns to the map at the same center and zoom; explicit "Browse Map" button always opens fresh at CONUS view
 
 ### 0.24 — 2026-03-26 — Bug fixes: parameter fetch abort + percentile band gap warning
 
@@ -417,6 +432,7 @@ No known issues.
 | ✅ Done | 0.22 | Browse map UX — zoom threshold (MIN_ZOOM_LOAD=6), bidirectional sidebar↔map state sync |
 | ✅ Done | 0.23 | Browse map UX — CONUS default view, AK/HI/PR inset maps, viewport→sidebar gage list |
 | ✅ Done | 0.24 | Bug fixes — parameter fetch AbortController (L5), percentile band gap annotation (L6) |
+| ✅ Done | 0.25 | UX improvements (U2–U8) + map fixes: stream-only filter, consolidated popup, Back to Map |
 
 ### Deferred / future ideas
 
@@ -424,6 +440,9 @@ No known issues.
 |----------|------|
 | Low | Refactor `fetchData()` — currently ~199 lines; worth splitting into smaller functions, but deferred due to regression risk |
 | Low | Undo for comparison series removal — clicking × removes instantly; low value since re-adding is trivial |
+| Low | "Back to map" — after drilling into a gage's chart via the browse map, allow returning to the map in the same state (center, zoom, open popup) it was in when "Load Full Data" was clicked |
+| Low | "Load Data" button scrolls off-screen on tall viewports (confirmed on 4K) — sidebar content overflows its height; fix by making sidebar independently scrollable or pinning the button sticky at the bottom |
+| Low | EnviroDIY Mayfly datalogger stations — add as an additional map/data layer alongside USGS gages; requires investigating their API/data format and integrating into the chart and stats flow |
 
 ---
 

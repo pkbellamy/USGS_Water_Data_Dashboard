@@ -7,9 +7,10 @@ import { USGS_MISSING } from '../constants.js';
  * @param {object} data          — parsed USGS JSON response
  * @param {string} parameterCode — e.g. '00060'
  * @param {string} color         — hex color string for this series
+ * @param {number} [seriesIndex] — which matching time series to use (default 0)
  * @returns {{ data, parameterCode, siteName, siteCode, tzLabel, color }}
  */
-export function parseSeriesFromResponse(data, parameterCode, color) {
+export function parseSeriesFromResponse(data, parameterCode, color, seriesIndex = 0) {
     const allMatchingSeries = data.value.timeSeries.filter(
         ts => ts.variable.variableCode[0].value === parameterCode
     );
@@ -18,7 +19,7 @@ export function parseSeriesFromResponse(data, parameterCode, color) {
         throw new Error('No matching time series found for the selected parameter.');
     }
 
-    const timeSeries = allMatchingSeries[0];
+    const timeSeries = allMatchingSeries[Math.min(seriesIndex, allMatchingSeries.length - 1)];
     const siteInfo   = timeSeries.sourceInfo;
     const values     = timeSeries.values?.[0]?.value ?? [];
 

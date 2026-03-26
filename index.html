@@ -73,7 +73,7 @@
                         <input type="checkbox" id="showStats" checked>
                         Statistical overlays
                     </label>
-                    <label class="checkbox-label">
+                    <label class="checkbox-label" title="Shows historical percentile ranges by calendar day — light shading: low/high (P10–P25, P75–P90); medium shading: normal range (P25–P75). Requires long-term USGS statistics for this site and parameter.">
                         <input type="checkbox" id="showBands" checked>
                         Percentile bands
                     </label>
@@ -97,6 +97,11 @@
                 </div>
                 <div id="browseMapContainer"></div>
                 <div id="browseMapStatus"></div>
+            </div>
+
+            <!-- Back to Map button — shown after navigating to a chart from the browse map -->
+            <div id="backToMapBar" style="display:none;">
+                <button type="button" id="backToMapBtn">← Back to Map</button>
             </div>
 
             <!-- Site info panel -->
