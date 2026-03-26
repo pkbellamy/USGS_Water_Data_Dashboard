@@ -118,6 +118,10 @@ async function fetchData() {
         }
     }
 
+    // Close the browse-map overlay if it is open (user clicked Load Data from sidebar)
+    closeBrowseMap();
+    clearViewportSiteSelect();
+
     // Reset A2 data before each new fetch
     currentPercentileData = null;
 
@@ -248,12 +252,13 @@ async function fetchData() {
 
         // A2: Fetch percentile stats asynchronously (single-series only)
         if (!isMulti) {
-            const snapshot  = currentData;
             const siteCode  = currentData[0].siteCode;
             const paramCode = currentData[0].parameterCode;
+            const snapKey   = `${siteCode}|${paramCode}`;
             fetchPercentileStats(siteCode, paramCode).then(stats => {
-                // Bail if data has changed since this fetch started
-                if (currentData !== snapshot || currentData.length > 1) return;
+                // Bail if the user has navigated to a different site or parameter
+                if (!currentData || currentData.length > 1) return;
+                if (`${currentData[0].siteCode}|${currentData[0].parameterCode}` !== snapKey) return;
                 currentPercentileData = stats ?? false;
                 if (document.getElementById('showStats').checked) {
                     displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
@@ -268,7 +273,8 @@ async function fetchData() {
                 showError('Request timed out after 30 seconds. Try a smaller date range or check your connection.');
                 appendRetryBtn();
             }
-            // Otherwise superseded by a newer request — stay silent
+            // Otherwise aborted because a newer fetch started (fetchController.abort()
+            // at the top of fetchData). Both abort paths are intentional — stay silent.
             return;
         }
 

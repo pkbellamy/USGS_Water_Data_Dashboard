@@ -4,6 +4,9 @@ import { fetchAvailableParameters } from '../api/usgs.js';
 import { showError } from './stats.js';
 import { addComparisonSeriesRow, refreshAddSeriesBtn } from './series.js';
 
+// ── Module state ──────────────────────────────────────────────────────────────
+let _fallbackTimer = null;  // pending setTimeout ID for parameter detection fallback
+
 // ── State population ──────────────────────────────────────────────────────────
 
 /** Populate the state dropdown in alphabetical order. */
@@ -61,6 +64,7 @@ export function updateSiteSelectFromViewport(sites, totalCount) {
         const opt = document.createElement('option');
         opt.value       = VIEWPORT_VALUE;
         opt.textContent = '— Visible in map —';
+        opt.disabled    = true;
         stateSelect.prepend(opt);
     }
     stateSelect.value = VIEWPORT_VALUE;
@@ -186,6 +190,7 @@ export async function loadSitesForState() {
  * the parameters available at the given site.
  */
 export async function detectAvailableParameters(siteNumber) {
+    if (_fallbackTimer !== null) { clearTimeout(_fallbackTimer); _fallbackTimer = null; }
     const paramSelect = document.getElementById('parameterSelect');
     paramSelect.disabled = true;
     paramSelect.innerHTML = '<option value="">Detecting parameters…</option>';
@@ -224,7 +229,8 @@ export async function detectAvailableParameters(siteNumber) {
         console.error('Error detecting parameters:', error);
         // Fallback after 2 seconds: show common defaults
         paramSelect.innerHTML = '<option value="">Error — using defaults</option>';
-        setTimeout(() => {
+        _fallbackTimer = setTimeout(() => {
+            _fallbackTimer = null;
             paramSelect.innerHTML = `
                 <option value="">Choose a parameter…</option>
                 <option value="00060">Streamflow (ft³/s)</option>

@@ -48,7 +48,7 @@ export function addComparisonSeriesRow(siteNumber, paramCode, onSaveSettings) {
 
     comparisonSeries.push({ siteNumber: siteNumber || '', paramCode: paramCode || '00060' });
 
-    const colorIdx = idx + 1; // primary = index 0; extras start at index 1
+    const colorIdx = (idx + 1) % SERIES_COLORS.length; // primary = index 0; extras start at index 1
     const color    = SERIES_COLORS[colorIdx];
 
     const container = document.getElementById('comparisonSeriesContainer');

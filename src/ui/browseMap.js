@@ -555,6 +555,7 @@ async function _fetchCurrentConditions(siteCode) {
 }
 
 async function _runSearch(input, btn) {
+    if (btn.disabled) return;  // search already in progress
     const statusEl = document.getElementById('browseMapStatus');
     const query    = input.value.trim();
     if (!query || !_map) return;

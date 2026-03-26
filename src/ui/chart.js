@@ -183,7 +183,7 @@ export function renderChart(seriesArray, currentPercentileData) {
             .attr('transform', `translate(${width},0)`)
             .call(d3.axisRight(yRight));
 
-        const rightParamCode = seriesArray[1].parameterCode;
+        const rightParamCode = (seriesArray.slice(1).find(s => getParamUnit(s.parameterCode) !== unit0) ?? seriesArray[1]).parameterCode;
         svg.append('text')
             .attr('transform', 'rotate(90)')
             .attr('y', -(width + margin.right - 15))
@@ -285,6 +285,7 @@ export function renderChart(seriesArray, currentPercentileData) {
 
             } else {
                 // Multi-series tooltip
+                let headerDate = null;
                 const rows = seriesArray.map((s, si) => {
                     const ys  = yForSeries[si];
                     const idx = bisect(s.data, x0, 1);
@@ -292,18 +293,16 @@ export function renderChart(seriesArray, currentPercentileData) {
                     const d1  = s.data[idx];
                     if (!d0) return `<div class="tooltip-value" style="color:${s.color};opacity:0.4;">${escapeHtml(s.siteName)}: no data</div>`;
                     const d = d1 && (x0 - d0.date > d1.date - x0) ? d1 : d0;
+                    if (si === 0) headerDate = d.date;
                     focusGroups[si].attr('transform', `translate(${_currentX(d.date)},${ys(d.value)})`);
                     focusGroups[si].style('display', null);
                     return `<div class="tooltip-value" style="color:${s.color};">${escapeHtml(s.siteName)}: ${d.value.toFixed(2)} ${getParamUnit(s.parameterCode)}</div>`;
                 });
 
-                const ref = seriesArray[0];
-                const i0  = bisect(ref.data, x0, 1);
-                const rd  = ref.data[i0 - 1] || ref.data[i0];
-                if (!rd) return;
+                if (!headerDate) return;
 
                 tooltip.style('opacity', 1)
-                    .html(`<div class="tooltip-date">${d3.timeFormat('%b %d, %Y %I:%M %p')(rd.date)}</div>${rows.join('')}`)
+                    .html(`<div class="tooltip-date">${d3.timeFormat('%b %d, %Y %I:%M %p')(headerDate)}</div>${rows.join('')}`)
                     .style('left', (pageX + 15) + 'px')
                     .style('top',  (pageY - 15) + 'px');
             }
