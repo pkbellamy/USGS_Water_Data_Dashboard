@@ -1,0 +1,228 @@
+# USGS Stream Flow Monitor — Development Guide
+
+This document covers everything needed to run, test, and build the application locally. For production hosting and CI/CD, see **[DEPLOYMENT.md](DEPLOYMENT.md)**.
+
+---
+
+## Prerequisites
+
+| Requirement | Version | Check |
+|-------------|---------|-------|
+| Node.js | 18 or later | `node --version` |
+| npm | 9 or later (ships with Node 18) | `npm --version` |
+| Git | any modern version | `git --version` |
+
+Node.js can be installed from [nodejs.org](https://nodejs.org/) or via a version manager like `nvm` (`nvm install --lts`).
+
+---
+
+## First-Time Setup
+
+```bash
+git clone <repo-url>
+cd USGS_Water_Data_Dashboard
+npm install
+```
+
+`npm install` downloads all dependencies into `node_modules/` and only needs to be run once (or again after pulling changes that modify `package.json`).
+
+---
+
+## Development Mode
+
+### Starting the dev server
+
+```bash
+npm run dev
+```
+
+Starts the Vite development server. Output will look like:
+
+```
+  VITE v6.x.x  ready in 180 ms
+
+  ➜  Local:   http://localhost:5173/
+  ➜  Network: use --host to expose
+```
+
+Open `http://localhost:5173` in your browser.
+
+### Stopping the dev server
+
+```
+Ctrl+C
+```
+
+in the terminal window where `npm run dev` is running.
+
+### Hot Module Replacement (HMR) — no restart needed
+
+Vite includes **Hot Module Replacement** out of the box. When you save a file, changes are pushed to the browser automatically:
+
+| What you changed | What happens |
+|-----------------|--------------|
+| `src/style.css` | CSS updates in place — no reload, no flash |
+| Any `src/*.js` module | Module is swapped; most UI changes appear immediately |
+| `index.html` | Full page reload triggered automatically |
+
+**You do not need to stop and restart `npm run dev` for code or style changes.**
+
+### When a manual browser reload is needed
+
+A few scenarios require a manual reload (`Cmd+R` / `Ctrl+R`):
+
+- Changes to **module-level initialization code** — code that runs once inside `DOMContentLoaded` (e.g., changes to app startup logic in `main.js`). HMR swaps the module but doesn't re-run the startup handler.
+- Changes to **module-level constants or state** (e.g., `PARAMETERS` in `constants.js`) — the new value won't be in effect until the module re-initializes.
+- After clearing `localStorage` to reset saved settings — the reload re-reads the now-empty store.
+
+A plain reload (`Cmd+R`) is sufficient for all of these. A hard reload (`Cmd+Shift+R`) is rarely needed and clears the browser's HTTP cache in addition to reloading.
+
+### When a server restart is needed
+
+Stop (`Ctrl+C`) and re-run `npm run dev` only when you change:
+
+- `vite.config.js`
+- `package.json` (including after `npm install` or `npm update`)
+- Any Vite plugin configuration
+
+These changes are not picked up by HMR — they require a full server restart.
+
+### Resetting saved application state
+
+The app persists settings (site number, parameter, date range, comparison series config) in `localStorage`. To clear:
+
+**Option A — browser console** (affects only this browser):
+```javascript
+localStorage.removeItem('usgs_dashboard_settings');
+```
+Then reload the page.
+
+**Option B — private/incognito window:**
+Opens the app with a clean state without affecting your normal saved settings.
+
+---
+
+## Running Tests
+
+```bash
+npm test
+```
+
+Runs the full Vitest test suite (44 tests across `tests/format.test.js`, `tests/stats.test.js`, `tests/parse.test.js`). Tests run in Node.js — no browser or server required.
+
+### Watch mode (re-runs tests on file save)
+
+```bash
+npm test -- --watch
+```
+
+Useful when actively writing or modifying utility/parse logic.
+
+### Run a single test file
+
+```bash
+npm test -- tests/parse.test.js
+```
+
+---
+
+## Production Build (local verification)
+
+### Build
+
+```bash
+npm run build
+```
+
+Vite compiles and bundles the app into `dist/`. The output is minified and hashed for cache-busting:
+
+```
+dist/
+  index.html
+  assets/
+    index-[hash].js
+    index-[hash].css
+```
+
+The `dist/` directory is what gets deployed to production. It is listed in `.gitignore` and is not committed to the repository.
+
+### Preview the production build locally
+
+```bash
+npm run preview
+```
+
+Starts a local static file server at `http://localhost:4173` serving the `dist/` build exactly as it would behave in production. Use this to verify the build before deploying.
+
+Stop the preview server with `Ctrl+C`.
+
+> **Important:** `npm run preview` serves the last `npm run build` output. If you've made code changes since the last build, run `npm run build` again before previewing.
+
+### Build vs dev behavior differences
+
+| Aspect | `npm run dev` | `npm run build` + `preview` |
+|--------|--------------|------------------------------|
+| JS | Unminified, HMR-enabled | Minified, tree-shaken, hashed |
+| CSS | Injected via HMR | Extracted to a static `.css` file |
+| Source maps | Full | None (configurable in vite.config.js) |
+| Performance | Optimized for iteration speed | Optimized for load time |
+| Error detail | Full stack traces | Minified names (harder to read) |
+
+Always do a final `npm run build && npm run preview` sanity check before deploying a release.
+
+---
+
+## Project Structure
+
+```
+USGS_Water_Data_Dashboard/
+├── index.html              # App entry point
+├── vite.config.js          # Vite build + test config
+├── package.json
+├── src/
+│   ├── main.js             # Top-level orchestrator, DOMContentLoaded init
+│   ├── constants.js        # PARAMETERS, colors, limits, shared lookups
+│   ├── style.css           # All application styles
+│   ├── api/
+│   │   ├── usgs.js         # USGS API fetch functions
+│   │   └── storage.js      # localStorage load/save
+│   ├── ui/
+│   │   ├── browseMap.js    # National browse map (Leaflet)
+│   │   ├── chart.js        # D3 chart rendering
+│   │   ├── controls.js     # Sidebar controls and event listeners
+│   │   ├── map.js          # Mini-map + Leaflet CDN loader
+│   │   ├── series.js       # Comparison series state management
+│   │   └── stats.js        # Stats panel, site info, qualifier banners
+│   └── utils/
+│       ├── format.js       # escapeHtml, formatRelativeTime
+│       ├── parse.js        # RDB + JSON response parsers
+│       └── stats.js        # Trend calculation, percentile band builder
+├── tests/
+│   ├── format.test.js
+│   ├── parse.test.js
+│   └── stats.test.js
+├── dist/                   # Build output (generated, not committed)
+├── README.md
+├── DEVELOPMENT.md          # This file
+└── DEPLOYMENT.md
+```
+
+---
+
+## Common Workflows
+
+### Make a change and test it
+
+1. `npm run dev` (if not already running)
+2. Edit a file — changes appear in the browser automatically (or reload if module-level init was changed)
+3. `npm test` to confirm no unit tests broke
+
+### Prepare and verify a release
+
+```bash
+npm test          # all tests green
+npm run build     # produce dist/
+npm run preview   # verify at localhost:4173
+```
+
+Then commit and push — CI/CD deploys `dist/` automatically (see DEPLOYMENT.md).

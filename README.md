@@ -2,13 +2,14 @@
 
 A browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Services API](https://waterservices.usgs.gov/).
 
-**Current version:** 0.30 (2026-03-27)
+**Current version:** 0.31 (2026-03-27)
 
 ---
 
-## Deployment
+## Documentation
 
-For production hosting options (GitHub Pages, Netlify, AWS S3 + CloudFront), custom domain setup, CI/CD, and security headers, see **[DEPLOYMENT.md](DEPLOYMENT.md)**.
+- **[DEVELOPMENT.md](DEVELOPMENT.md)** — dev server start/stop/HMR, testing, building, project structure
+- **[DEPLOYMENT.md](DEPLOYMENT.md)** — production hosting (GitHub Pages, Netlify, Cloudflare, AWS), CI/CD, security headers, custom domains
 
 ---
 
@@ -111,10 +112,10 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 
 ### Browse Map (default landing view)
 - Opens automatically on app start — the national gage map is the starting point
-- All active USGS IV stream gages plotted as clustered markers (Leaflet.markercluster); gages load lazily by viewport at zoom ≥ 6
+- All active USGS IV stream gages plotted as individual color-coded markers by default; gages load lazily by viewport at zoom ≥ 6; a **Cluster markers** checkbox in the map legend enables opt-in clustering via Leaflet.markercluster
 - Default view: contiguous 48 states (CONUS fitBounds); Alaska, Hawaii, and Puerto Rico shown as interactive inset mini-maps (bottom-left row)
 - **Hover a marker** → popup with live current conditions: discharge value @ HH:MM TZ, relative time ("36 minutes ago"), percentile condition ("Much below normal for this day-of-year"), and trend (Rising / Remaining steady / Falling); popup stays open while hovering so **Load Full Data →** button remains clickable
-- **Color-coded markers** by streamflow percentile condition (USGS scheme): dark blue = much above normal (>P90), teal = above normal (P76–P90), green = normal (P25–P75), orange = below normal (P10–P24), dark red = much below normal (<P10), gold = not flowing, white = not ranked, gray = no recent data; a legend appears in the bottom-right corner of the map *(Note: marker color fetch currently unresolved — all markers show gray; under investigation)*
+- **Color-coded markers** by streamflow percentile condition (USGS scheme): dark blue = much above normal (>P90), teal = above normal (P76–P90), green = normal (P25–P75), orange = below normal (P10–P24), dark red = much below normal (<P10), gold = not flowing, white = not ranked, gray = no recent data; a legend appears in the bottom-right corner of the map; colors populate asynchronously after markers load (parallel batch IV + stats fetch per state)
 - **Location search:** floating search box inside the map accepts city, town, state, or zip code and zooms to the result (Nominatim/OSM)
 - **State zoom:** floating dropdown inside the map zooms to any of 52 US jurisdictions and draws a dashed highlight rectangle
 - **Bidirectional sidebar ↔ map sync:**
