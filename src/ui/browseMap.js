@@ -616,8 +616,9 @@ function _conditionsPopupHtml(siteCode, entry) {
             : '—';
         const timeStr  = entry.dateTime ? ` @ ${_formatPopupTime(entry.dateTime)}` : '';
         const relTime  = entry.dateTime ? formatRelativeTime(new Date(entry.dateTime)) : '';
+        const paramLabel = getParamLabel(entry.paramCode);
         bodyHtml =
-            `<div class="bm-popup-param">Discharge, cubic feet per second</div>` +
+            `<div class="bm-popup-param">${escapeHtml(paramLabel)}, ${escapeHtml(entry.unit ?? '')}</div>` +
             `<div class="bm-popup-value-line">${escapeHtml(valueStr)}${escapeHtml(timeStr)}</div>` +
             (relTime  ? `<div class="bm-popup-time">${escapeHtml(relTime)}</div>` : '') +
             `<div class="bm-popup-condition">${escapeHtml(condLabel)}</div>` +
@@ -640,75 +641,116 @@ function _conditionsPopupHtml(siteCode, entry) {
  * Both fetches are fire-and-forget tolerant — errors produce 'no-data' entries.
  */
 async function _fetchStateConditions(state, siteCodes) {
-    const today      = new Date().toISOString().slice(0, 10);
-    const ivBySite   = new Map();  // siteCode → { value, unit, dateTime, trend }
-    const statsBySite = new Map(); // siteCode → { P10, P25, P75, P90 }
+    const now = new Date();
 
-    // 1. Current IV values for entire state (discharge, last 2 hours)
+    const ivBySite   = new Map();  // siteCode → { value, unit, dateTime, trend, paramCode }
+    const statsBySite = new Map(); // siteCode → { P10, P25, P75, P90 } (discharge only)
+
+    /** Parse a USGS IV JSON timeSeries array into ivBySite; discharge wins over gage height. */
+    const _parseIV = (timeSeries, paramCode) => {
+        for (const ts of timeSeries) {
+            const code = ts.sourceInfo.siteCode[0].value;
+            // Never overwrite confirmed discharge data with gage height
+            if (paramCode === '00065' && ivBySite.has(code)) continue;
+            const vals = ts.values[0]?.value ?? [];
+            const good = [...vals].reverse()
+                .filter(v => v.value !== null && parseFloat(v.value) !== USGS_MISSING);
+            if (!good.length) continue;
+            const latestVal = parseFloat(good[0].value);
+            let trend = 'steady';
+            if (good.length >= 2) {
+                const delta  = latestVal - parseFloat(good[1].value);
+                const thresh = Math.max(Math.abs(latestVal) * 0.02, 0.05);
+                if (delta > thresh)       trend = 'rising';
+                else if (delta < -thresh) trend = 'falling';
+            }
+            ivBySite.set(code, {
+                value: latestVal, unit: ts.variable.unit.unitCode,
+                paramCode, dateTime: good[0].dateTime, trend,
+            });
+        }
+    };
+
+    // 1a. State-wide discharge fetch (00060) — fast batch, covers most sites
     try {
         const url = `https://waterservices.usgs.gov/nwis/iv/?format=json` +
-            `&stateCd=${encodeURIComponent(state)}&hasDataTypeCd=iv&siteStatus=active` +
-            `&siteTypeCd=ST,ST-CA,ST-DCH,ST-TS&period=PT2H&parameterCd=00060`;
+            `&stateCd=${encodeURIComponent(state)}&siteStatus=active` +
+            `&siteTypeCd=ST,ST-CA,ST-DCH,ST-TS&period=PT3H&parameterCd=00060`;
         const resp = await fetch(url);
-        if (resp.ok) {
-            const data = await resp.json();
-            for (const ts of (data.value?.timeSeries ?? [])) {
-                const code = ts.sourceInfo.siteCode[0].value;
-                const vals = ts.values[0]?.value ?? [];
-                const good = [...vals].reverse()
-                    .filter(v => v.value !== null && parseFloat(v.value) !== USGS_MISSING);
-                if (!good.length) continue;
-                const latestVal = parseFloat(good[0].value);
-                let trend = 'steady';
-                if (good.length >= 2) {
-                    const delta  = latestVal - parseFloat(good[1].value);
-                    const thresh = Math.max(Math.abs(latestVal) * 0.02, 0.05);
-                    if (delta > thresh)       trend = 'rising';
-                    else if (delta < -thresh) trend = 'falling';
-                }
-                ivBySite.set(code, {
-                    value: latestVal, unit: ts.variable.unit.unitCode,
-                    paramCode: '00060', dateTime: good[0].dateTime, trend,
-                });
-            }
-        }
+        if (resp.ok) _parseIV((await resp.json()).value?.timeSeries ?? [], '00060');
     } catch (_) { /* markers stay no-data */ }
 
-    // 2. Today's daily percentile stats for entire state
-    try {
-        const url = `https://waterservices.usgs.gov/nwis/stat/?format=rdb` +
-            `&stateCd=${encodeURIComponent(state)}&statReportType=daily` +
-            `&statType=P10,P25,P75,P90&parameterCd=00060` +
-            `&beginDt=${today}&endDt=${today}`;
-        const resp = await fetch(url);
-        if (resp.ok) {
-            const text  = await resp.text();
-            const lines = text.split('\n').filter(l => !l.startsWith('#') && l.trim());
-            if (lines.length >= 3) {
-                const h   = lines[0].split('\t');
-                const si  = h.indexOf('site_no'),  p10i = h.indexOf('p10_va'),
-                      p25i = h.indexOf('p25_va'), p75i = h.indexOf('p75_va'),
-                      p90i = h.indexOf('p90_va');
-                if (si !== -1 && p10i !== -1) {
-                    for (const line of lines.slice(2)) {
-                        const c    = line.split('\t');
-                        const code = c[si]?.trim();
-                        if (!code) continue;
-                        const p10 = parseFloat(c[p10i]), p25 = parseFloat(c[p25i]),
-                              p75 = parseFloat(c[p75i]), p90 = parseFloat(c[p90i]);
-                        if (!isNaN(p10) && !isNaN(p25) && !isNaN(p75) && !isNaN(p90))
-                            statsBySite.set(code, { P10: p10, P25: p25, P75: p75, P90: p90 });
-                    }
-                }
-            }
+    // 1b. Per-site fallback for sites missed by the state-wide query, batched ≤100
+    const BATCH = 100;
+    const _fetchIVBatch = async (codes, paramCode) => {
+        for (let i = 0; i < codes.length; i += BATCH) {
+            const chunk = codes.slice(i, i + BATCH);
+            try {
+                const r = await fetch(`https://waterservices.usgs.gov/nwis/iv/?format=json` +
+                    `&sites=${chunk.join(',')}&period=PT3H&parameterCd=${paramCode}`);
+                if (r.ok) _parseIV((await r.json()).value?.timeSeries ?? [], paramCode);
+            } catch (_) { /* chunk failed; those sites stay no-data */ }
         }
-    } catch (_) { /* conditions degrade to not-ranked */ }
+    };
+
+    const missing = siteCodes.filter(c => !ivBySite.has(c));
+    if (missing.length > 0) {
+        // First try discharge per-site — catches sites filtered out of the state-wide query
+        await _fetchIVBatch(missing, '00060');
+        // Then gage height for sites still without any data
+        const noData = missing.filter(c => !ivBySite.has(c));
+        if (noData.length > 0) await _fetchIVBatch(noData, '00065');
+    }
+
+    // 2. Daily percentile stats for discharge sites.
+    //    Stats API: max 10 sites/request, no stateCd, no date params.
+    //    Returns all 365 calendar-day rows; filter client-side to today's month/day.
+    const month = now.getMonth() + 1;
+    const day   = now.getDate();
+
+    const _parseStats = (text) => {
+        const lines = text.split('\n').filter(l => !l.startsWith('#') && l.trim());
+        if (lines.length < 3) return;
+        const h    = lines[0].split('\t');
+        const si   = h.indexOf('site_no'),   mi   = h.indexOf('month_nu'),
+              di   = h.indexOf('day_nu'),     p10i = h.indexOf('p10_va'),
+              p25i = h.indexOf('p25_va'),     p75i = h.indexOf('p75_va'),
+              p90i = h.indexOf('p90_va');
+        if (si === -1 || mi === -1 || di === -1 || p10i === -1) return;
+        for (const line of lines.slice(2)) {
+            const c = line.split('\t');
+            if (parseInt(c[mi]) !== month || parseInt(c[di]) !== day) continue;
+            const code = c[si]?.trim();
+            if (!code) continue;
+            const p10 = parseFloat(c[p10i]), p25 = parseFloat(c[p25i]),
+                  p75 = parseFloat(c[p75i]), p90 = parseFloat(c[p90i]);
+            // p75 may be blank for some sites/days; require p10/p25/p90 at minimum
+            if (!isNaN(p10) && !isNaN(p25) && !isNaN(p90))
+                statsBySite.set(code, { P10: p10, P25: p25, P75: p75, P90: p90 });
+        }
+    };
+
+    const STATS_BATCH = 10;
+    const dischargeSites = [...ivBySite.entries()]
+        .filter(([, v]) => v.paramCode === '00060')
+        .map(([k]) => k);
+    for (let i = 0; i < dischargeSites.length; i += STATS_BATCH) {
+        const chunk = dischargeSites.slice(i, i + STATS_BATCH);
+        try {
+            const url = `https://waterservices.usgs.gov/nwis/stat/?format=rdb` +
+                `&sites=${chunk.join(',')}&statReportType=daily` +
+                `&statType=P10,P25,P75,P90&parameterCd=00060`;
+            const resp = await fetch(url);
+            if (resp.ok) _parseStats(await resp.text());
+        } catch (_) { /* chunk degrades to not-ranked */ }
+    }
 
     // 3. Merge IV + stats → condition classification
     const out = new Map();
     for (const code of siteCodes) {
         const iv    = ivBySite.get(code);
-        const stats = statsBySite.get(code);
+        // Stats are only available for discharge (00060); gage-height sites get not-ranked
+        const stats = (iv?.paramCode === '00060') ? statsBySite.get(code) : undefined;
         if (!iv) { out.set(code, { condition: 'no-data' }); continue; }
 
         let condition;
