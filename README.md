@@ -2,7 +2,7 @@
 
 A browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Services API](https://waterservices.usgs.gov/).
 
-**Current version:** 0.34 (2026-03-27)
+**Current version:** 0.35 (2026-03-27)
 
 ---
 
@@ -119,6 +119,7 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 - **Location search:** floating search box inside the map accepts city, town, state, or zip code and zooms to the result (Nominatim/OSM)
 - **State selection:** click any state polygon directly on the map, or use the floating state dropdown (top-right), to zoom to that state, highlight its boundary with a dashed blue outline, populate the sidebar State and Gage dropdowns, and filter the map markers to show only that state's gages; state polygons show a light blue tint on hover for discoverability
 - **State marker filter:** selecting a state (by polygon click or either dropdown) hides all out-of-state gage markers — only the selected state's gages remain visible on the map; a red **"✕ Clear filter"** button appears in the status bar to restore all loaded markers and resume normal viewport mode
+- **Gage name filter:** a text input below the state dropdown filters visible markers in real time by gage name or site number (case-insensitive substring match, 250 ms debounce); a `×` button clears the filter instantly; composes with the state filter — narrows within whatever is currently visible; status bar shows "Showing N of M loaded gages matching '…'"
 - **Bidirectional sidebar ↔ map sync:**
   - Selecting a state in the sidebar State dropdown zooms the browse map to that state, loads its gages, and applies the state filter
   - Selecting a state from the in-map dropdown also populates the sidebar State and Gage dropdowns and applies the state filter
@@ -225,6 +226,14 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 ---
 
 ## Changelog
+
+### 0.35 — 2026-03-27 — Browse map: gage name filter
+
+- Added: Text input below the state dropdown filters map markers in real time by gage name or site number (case-insensitive substring, 250 ms debounce); map stays in place — only visible markers change
+- Added: `×` button inside the input clears the filter and restores markers instantly; hidden when input is empty
+- Added: Composes with the state filter — when both are active, only gages in the selected state whose name/number match the query are shown; clearing either filter independently preserves the other
+- Added: Status bar reflects all four filter states: no filters (standard count), state only, name only ("Showing N of M loaded gages matching '…'"), or both ("Showing N of M gages in [State] matching '…'")
+- Technical: `_nameFilter` + `_nameFilterTimer` module vars; `_matchesNameFilter(siteCode, entry)` predicate; `_isVisible(siteCode, entry)` combined predicate; `_syncMarkerVisibility()` single-pass loop replacing duplicated loops in `_applyStateFilter`/`_clearStateFilter`; `_updateStatusBar()` single function replacing `_refreshFilterStatus()` and the inline status block in `_loadVisibleStates()`; `_addSitesToCluster()` and `_toggleClustering()` both use `_isVisible`
 
 ### 0.34 — 2026-03-27 — Browse map: persist map position across reloads
 

@@ -135,6 +135,8 @@ let _stateGeoLayer     = null;  // Leaflet L.geoJSON layer — reset each close
 let _selectedStateFeat = null;  // currently highlighted GeoJSON feature layer
 let _stateSelectEl     = null;  // ref to the in-map state <select> element
 let _stateFilter       = null;  // active state code filter, or null = show all
+let _nameFilter        = '';    // active gage name/number query, or '' = no filter
+let _nameFilterTimer   = null;  // debounce setTimeout ID for name filter input
 const _siteIndex     = new Map(); // siteCode → { name, lat, lon, condition, trend, value, unit, paramCode, dateTime, marker }
 const _loadedStates  = new Set();
 const _pendingStates = new Set();
@@ -177,6 +179,9 @@ export function closeBrowseMap(saveState = false) {
     _selectedStateFeat = null;
     _stateSelectEl     = null;
     _stateFilter       = null;
+    _nameFilter        = '';
+    clearTimeout(_nameFilterTimer);
+    _nameFilterTimer   = null;
     // _stateGeoJson intentionally not cleared — cache persists across reopens
     _siteIndex.clear();
     _loadedStates.clear();
@@ -276,6 +281,7 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
 
     _addSearchControl();
     _addStateControl();
+    _addNameFilterControl();
     _addLegend();
     _createInsets();
 
@@ -337,6 +343,47 @@ function _addStateControl() {
     _map.addControl(new StateControl());
 }
 
+function _addNameFilterControl() {
+    const L = window.L;
+    const NameFilterControl = L.Control.extend({
+        options: { position: 'topright' },
+        onAdd() {
+            const div = L.DomUtil.create('div', 'bm-name-filter-control');
+            div.innerHTML =
+                `<input type="text" class="bm-name-filter-input"` +
+                ` placeholder="Filter gages by name or #\u2026"` +
+                ` autocomplete="off" spellcheck="false">` +
+                `<button type="button" class="bm-name-filter-clear" hidden>\u00d7</button>`;
+            L.DomEvent.disableClickPropagation(div);
+            L.DomEvent.disableScrollPropagation(div);
+
+            const input    = div.querySelector('.bm-name-filter-input');
+            const clearBtn = div.querySelector('.bm-name-filter-clear');
+
+            input.oninput = () => {
+                clearBtn.hidden = !input.value;
+                clearTimeout(_nameFilterTimer);
+                _nameFilterTimer = setTimeout(() => {
+                    _nameFilter = input.value.trim();
+                    _syncMarkerVisibility();
+                    _updateStatusBar();
+                }, 250);
+            };
+
+            clearBtn.onclick = () => {
+                input.value   = '';
+                clearBtn.hidden = true;
+                _nameFilter   = '';
+                _syncMarkerVisibility();
+                _updateStatusBar();
+            };
+
+            return div;
+        },
+    });
+    _map.addControl(new NameFilterControl());
+}
+
 /** Streamflow-condition legend — bottom-right corner. */
 function _addLegend() {
     const L = window.L;
@@ -379,10 +426,10 @@ function _toggleClustering(enable) {
     _map.removeLayer(from);
     _map.addLayer(to);
 
-    for (const entry of _siteIndex.values()) {
+    for (const [code, entry] of _siteIndex) {
         if (!entry.marker) continue;
         from.removeLayer(entry.marker);
-        if (_inFilterState(entry.lat, entry.lon)) to.addLayer(entry.marker);
+        if (_isVisible(code, entry)) to.addLayer(entry.marker);
     }
 }
 
@@ -617,19 +664,7 @@ async function _loadVisibleStates() {
         }
     });
 
-    if (statusEl && _map) {
-        if (_stateFilter) {
-            _refreshFilterStatus();
-        } else {
-            const activeLayer = _isClustering ? _clusterGroup : _plainLayer;
-            const total      = activeLayer ? activeLayer.getLayers().length : 0;
-            const areasLoaded = _loadedStates.size;
-            const areasTotal  = Object.keys(STATE_BOUNDS).length;
-            statusEl.textContent = areasLoaded < areasTotal
-                ? `${total.toLocaleString()} gages loaded (${areasLoaded}/${areasTotal} areas) — pan or zoom to load more`
-                : `${total.toLocaleString()} active gages — hover a marker for conditions`;
-        }
-    }
+    if (_map) _updateStatusBar();
 
     _notifyViewportSites();
 
@@ -643,62 +678,98 @@ async function _loadVisibleStates() {
     });
 }
 
-// ── State marker filter ───────────────────────────────────────────────────────
+// ── Marker filter (state + name) ──────────────────────────────────────────────
 
-/** Returns true when the lat/lon is within the active filter state, or when no filter is set. */
+/** Returns true when lat/lon is within the active filter state, or when no state filter is set. */
 function _inFilterState(lat, lon) {
     if (!_stateFilter) return true;
     const [s, w, n, e] = STATE_BOUNDS[_stateFilter];
     return lat >= s && lat <= n && lon >= w && lon <= e;
 }
 
-/** Rebuild the status bar with a gage count and "✕ Clear filter" button. */
-function _refreshFilterStatus() {
-    const statusEl = document.getElementById('browseMapStatus');
-    if (!statusEl) return;
-    const allNames = { ...STATE_NAMES, ...EXTRA_NAMES };
-    const stateName = allNames[_stateFilter] || _stateFilter;
-    let count = 0;
-    for (const entry of _siteIndex.values()) {
-        if (entry.marker && _inFilterState(entry.lat, entry.lon)) count++;
+/** Returns true when entry name or site code matches the active name query, or when no query is set. */
+function _matchesNameFilter(siteCode, entry) {
+    if (!_nameFilter) return true;
+    const q = _nameFilter.toLowerCase();
+    return entry.name.toLowerCase().includes(q) || siteCode.includes(q);
+}
+
+/** Combined visibility predicate — a marker is shown only when it passes both filters. */
+function _isVisible(siteCode, entry) {
+    return _inFilterState(entry.lat, entry.lon) && _matchesNameFilter(siteCode, entry);
+}
+
+/** Re-evaluate every marker in _siteIndex against the current filters in one pass. */
+function _syncMarkerVisibility() {
+    const activeLayer = _isClustering ? _clusterGroup : _plainLayer;
+    if (!activeLayer) return;
+    for (const [code, entry] of _siteIndex) {
+        if (!entry.marker) continue;
+        const show    = _isVisible(code, entry);
+        const inLayer = activeLayer.hasLayer(entry.marker);
+        if ( show && !inLayer) activeLayer.addLayer(entry.marker);
+        if (!show &&  inLayer) activeLayer.removeLayer(entry.marker);
     }
-    statusEl.innerHTML =
-        `Showing ${count.toLocaleString()} gages in ${escapeHtml(stateName)} ` +
-        `<button class="bm-clear-filter-btn" type="button">\u2715 Clear filter</button>`;
-    statusEl.querySelector('.bm-clear-filter-btn')
-        .addEventListener('click', _clearStateFilter);
+}
+
+/** Update the status bar to reflect the current filter state. Single source of truth. */
+function _updateStatusBar() {
+    const statusEl = document.getElementById('browseMapStatus');
+    if (!statusEl || !_map) return;
+
+    const allNames = { ...STATE_NAMES, ...EXTRA_NAMES };
+
+    if (!_stateFilter && !_nameFilter) {
+        // No filters — standard gage count
+        const activeLayer = _isClustering ? _clusterGroup : _plainLayer;
+        const total       = activeLayer ? activeLayer.getLayers().length : 0;
+        const areasLoaded = _loadedStates.size;
+        const areasTotal  = Object.keys(STATE_BOUNDS).length;
+        statusEl.textContent = areasLoaded < areasTotal
+            ? `${total.toLocaleString()} gages loaded (${areasLoaded}/${areasTotal} areas) — pan or zoom to load more`
+            : `${total.toLocaleString()} active gages — hover a marker for conditions`;
+        return;
+    }
+
+    // Count markers: total in state (denominator) and matching both filters (numerator)
+    let inState = 0, shown = 0;
+    for (const [code, entry] of _siteIndex) {
+        if (!entry.marker || !_inFilterState(entry.lat, entry.lon)) continue;
+        inState++;
+        if (_matchesNameFilter(code, entry)) shown++;
+    }
+
+    const stateName = _stateFilter ? (allNames[_stateFilter] || _stateFilter) : null;
+    let text;
+    if (_stateFilter && _nameFilter) {
+        text = `Showing ${shown.toLocaleString()} of ${inState.toLocaleString()} gages in ${stateName} matching '${_nameFilter}'`;
+    } else if (_stateFilter) {
+        text = `Showing ${shown.toLocaleString()} gages in ${stateName}`;
+    } else {
+        const grandTotal = [..._siteIndex.values()].filter(e => e.marker).length;
+        text = `Showing ${shown.toLocaleString()} of ${grandTotal.toLocaleString()} loaded gages matching '${_nameFilter}'`;
+    }
+
+    if (_stateFilter) {
+        statusEl.innerHTML = `${escapeHtml(text)} <button class="bm-clear-filter-btn" type="button">\u2715 Clear filter</button>`;
+        statusEl.querySelector('.bm-clear-filter-btn').addEventListener('click', _clearStateFilter);
+    } else {
+        statusEl.textContent = text;
+    }
 }
 
 /** Show only markers within the selected state; suppress viewport mode. */
 function _applyStateFilter(stateCode) {
     _stateFilter = stateCode;
-    const activeLayer = _isClustering ? _clusterGroup : _plainLayer;
-    if (!activeLayer) return;
-    for (const entry of _siteIndex.values()) {
-        if (!entry.marker) continue;
-        const inState = _inFilterState(entry.lat, entry.lon);
-        const inLayer = activeLayer.hasLayer(entry.marker);
-        if ( inState && !inLayer) activeLayer.addLayer(entry.marker);
-        if (!inState &&  inLayer) activeLayer.removeLayer(entry.marker);
-    }
-    _refreshFilterStatus();
+    _syncMarkerVisibility();
+    _updateStatusBar();
 }
 
-/** Restore all loaded markers and resume normal viewport behavior. */
+/** Clear state filter, restore markers that pass remaining filters, resume viewport mode. */
 function _clearStateFilter() {
     _stateFilter = null;
-    const activeLayer = _isClustering ? _clusterGroup : _plainLayer;
-    if (activeLayer) {
-        for (const entry of _siteIndex.values()) {
-            if (!entry.marker) continue;
-            if (!activeLayer.hasLayer(entry.marker)) activeLayer.addLayer(entry.marker);
-        }
-    }
-    const statusEl = document.getElementById('browseMapStatus');
-    if (statusEl && activeLayer) {
-        const total = activeLayer.getLayers().length;
-        statusEl.textContent = `${total.toLocaleString()} active gages — hover a marker for conditions`;
-    }
+    _syncMarkerVisibility();
+    _updateStatusBar();
     _notifyViewportSites();
 }
 
@@ -774,7 +845,7 @@ function _addSitesToCluster(sites, targetLayer = null) {
         }
 
         if (isMain) {
-            if (_inFilterState(site.lat, site.lon)) target.addLayer(m);
+            if (_isVisible(site.code, entry)) target.addLayer(m);
         } else {
             target.addLayer(m);   // inset maps are never filtered
         }
