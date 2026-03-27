@@ -110,6 +110,11 @@ const CONDITION_LEGEND = [
     ['no-data',     'No recent data',      ''],
 ];
 
+// ── State boundary layer styles ───────────────────────────────────────────────
+const STATE_STYLE_DEFAULT  = { fillOpacity: 0,    weight: 0.8, color: '#aaaaaa', opacity: 0.4 };
+const STATE_STYLE_HOVER    = { fillColor: '#2980b9', fillOpacity: 0.08, weight: 1.5, color: '#2980b9', opacity: 0.7 };
+const STATE_STYLE_SELECTED = { fillColor: '#2980b9', fillOpacity: 0.06, weight: 2,   color: '#2980b9', opacity: 1, dashArray: '6, 5' };
+
 // ── Module state ─────────────────────────────────────────────────────────────
 let _map               = null;
 let _clusterGroup      = null;  // L.markerClusterGroup — used only when clustering is on
@@ -125,6 +130,10 @@ let _onViewportSites   = null;
 let _savedMapState     = null;
 let _hoverTimer        = null;  // setTimeout ID for closing hover popup
 let _activePopup       = null;  // currently open hover popup (shared instance)
+let _stateGeoJson      = null;  // cached GeoJSON data — survives map close/reopen
+let _stateGeoLayer     = null;  // Leaflet L.geoJSON layer — reset each close
+let _selectedStateFeat = null;  // currently highlighted GeoJSON feature layer
+let _stateSelectEl     = null;  // ref to the in-map state <select> element
 const _siteIndex     = new Map(); // siteCode → { name, lat, lon, condition, trend, value, unit, paramCode, dateTime, marker }
 const _loadedStates  = new Set();
 const _pendingStates = new Set();
@@ -159,6 +168,10 @@ export function closeBrowseMap(saveState = false) {
     _onMapStateSelect  = null;
     _onViewportSites   = null;
     _stateHighlight    = null;
+    _stateGeoLayer     = null;
+    _selectedStateFeat = null;
+    _stateSelectEl     = null;
+    // _stateGeoJson intentionally not cleared — cache persists across reopens
     _siteIndex.clear();
     _loadedStates.clear();
     _pendingStates.clear();
@@ -172,11 +185,8 @@ export function zoomBrowseMapToState(stateCode) {
     if (!_map || !STATE_BOUNDS[stateCode]) return;
     const [s, w, n, e] = STATE_BOUNDS[stateCode];
     _map.fitBounds([[s, w], [n, e]], { padding: [20, 20] });
-
-    if (_stateHighlight) _map.removeLayer(_stateHighlight);
-    _stateHighlight = window.L.rectangle([[s, w], [n, e]], {
-        color: '#2980b9', weight: 2, fillOpacity: 0.06, dashArray: '6, 5',
-    }).addTo(_map);
+    _highlightState(stateCode);
+    if (_stateSelectEl && _stateSelectEl.value !== stateCode) _stateSelectEl.value = stateCode;
 }
 
 /**
@@ -222,6 +232,8 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
         return;
     }
 
+    await _loadStateGeoJson();
+
     const L = window.L;
     _map = L.map('browseMapContainer', { zoomControl: true, attributionControl: true });
 
@@ -234,6 +246,7 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
     _clusterGroup = L.markerClusterGroup({ chunkedLoading: true });
     _isClustering = false;
     _map.addLayer(_plainLayer);   // default: individual markers, no clustering
+    _addStateGeoLayer();          // state boundary polygons — added then sent to back
 
     // Restore previous position, or center on current gage, or show CONUS
     if (_savedMapState) {
@@ -294,6 +307,7 @@ function _addStateControl() {
             L.DomEvent.disableScrollPropagation(div);
 
             const sel = div.querySelector('.bm-state-select');
+            _stateSelectEl = sel;
             _populateStateSelect(sel);
             sel.onchange = (e) => {
                 const code = e.target.value;
@@ -353,6 +367,87 @@ function _toggleClustering(enable) {
         if (!entry.marker) continue;
         from.removeLayer(entry.marker);
         to.addLayer(entry.marker);
+    }
+}
+
+// ── State boundary GeoJSON layer ──────────────────────────────────────────────
+
+/** Fetch and cache the US states GeoJSON from the static asset. Safe to call multiple times. */
+async function _loadStateGeoJson() {
+    if (_stateGeoJson) return;
+    try {
+        const resp = await fetch('/us-states.json');
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        _stateGeoJson = await resp.json();
+    } catch (err) {
+        console.warn('State boundary data unavailable:', err.message);
+        _stateGeoJson = null;
+    }
+}
+
+/** Return the two-letter state code from a GeoJSON feature, or null if unrecognised. */
+function _getStateCode(feature) {
+    const code = feature?.id;
+    return (typeof code === 'string' && STATE_BOUNDS[code]) ? code : null;
+}
+
+/**
+ * Add a GeoJSON state-boundary layer to _map with click + hover interaction.
+ * Layer is sent to back so it renders behind gage markers.
+ */
+function _addStateGeoLayer() {
+    if (!_stateGeoJson || !_map) return;
+    const L = window.L;
+    _stateGeoLayer = L.geoJSON(_stateGeoJson, {
+        style: STATE_STYLE_DEFAULT,
+        onEachFeature(feature, layer) {
+            layer.on({
+                mouseover(e) {
+                    if (e.target !== _selectedStateFeat) e.target.setStyle(STATE_STYLE_HOVER);
+                },
+                mouseout(e) {
+                    if (e.target !== _selectedStateFeat) e.target.setStyle(STATE_STYLE_DEFAULT);
+                },
+                click(e) {
+                    const stateCode = _getStateCode(feature);
+                    if (!stateCode) return;
+                    L.DomEvent.stopPropagation(e);
+                    _highlightState(stateCode);
+                    const [s, w, n, east] = STATE_BOUNDS[stateCode];
+                    _map.fitBounds([[s, w], [n, east]], { padding: [20, 20] });
+                    if (_stateSelectEl) _stateSelectEl.value = stateCode;
+                    if (_onMapStateSelect) _onMapStateSelect(stateCode);
+                },
+            });
+        },
+    }).addTo(_map);
+    _stateGeoLayer.bringToBack();
+}
+
+/**
+ * Highlight the named state: style its GeoJSON polygon as selected, or fall back
+ * to a dashed L.rectangle if the GeoJSON layer is unavailable.
+ * Clears any previous polygon or rectangle highlight first.
+ */
+function _highlightState(stateCode) {
+    if (_selectedStateFeat) {
+        _selectedStateFeat.setStyle(STATE_STYLE_DEFAULT);
+        _selectedStateFeat = null;
+    }
+    if (_stateHighlight) { _map.removeLayer(_stateHighlight); _stateHighlight = null; }
+
+    if (_stateGeoLayer) {
+        _stateGeoLayer.eachLayer(layer => {
+            if (_getStateCode(layer.feature) === stateCode) {
+                layer.setStyle(STATE_STYLE_SELECTED);
+                _selectedStateFeat = layer;
+            }
+        });
+    } else if (_map && STATE_BOUNDS[stateCode]) {
+        const [s, w, n, e] = STATE_BOUNDS[stateCode];
+        _stateHighlight = window.L.rectangle([[s, w], [n, e]], {
+            color: '#2980b9', weight: 2, fillOpacity: 0.06, dashArray: '6, 5',
+        }).addTo(_map);
     }
 }
 

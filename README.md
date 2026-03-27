@@ -2,7 +2,7 @@
 
 A browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Services API](https://waterservices.usgs.gov/).
 
-**Current version:** 0.31 (2026-03-27)
+**Current version:** 0.32 (2026-03-27)
 
 ---
 
@@ -78,7 +78,7 @@ npm run preview    # serve the dist/ build locally to verify
 ### Run tests
 
 ```bash
-npm test           # Vitest unit test suite (43 tests across utils and parse modules)
+npm test           # Vitest unit test suite (44 tests across utils and parse modules)
 ```
 
 ---
@@ -117,7 +117,7 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 - **Hover a marker** → popup with live current conditions: discharge value @ HH:MM TZ, relative time ("36 minutes ago"), percentile condition ("Much below normal for this day-of-year"), and trend (Rising / Remaining steady / Falling); popup stays open while hovering so **Load Full Data →** button remains clickable
 - **Color-coded markers** by streamflow percentile condition (USGS scheme): dark blue = much above normal (>P90), teal = above normal (P76–P90), green = normal (P25–P75), orange = below normal (P10–P24), dark red = much below normal (<P10), gold = not flowing, white = not ranked, gray = no recent data; a legend appears in the bottom-right corner of the map; colors populate asynchronously after markers load (parallel batch IV + stats fetch per state)
 - **Location search:** floating search box inside the map accepts city, town, state, or zip code and zooms to the result (Nominatim/OSM)
-- **State zoom:** floating dropdown inside the map zooms to any of 52 US jurisdictions and draws a dashed highlight rectangle
+- **State selection:** click any state polygon directly on the map, or use the floating state dropdown (top-right), to zoom to that state, highlight its boundary with a dashed blue outline, and populate the sidebar State and Gage dropdowns with that state's gages; state polygons show a light blue tint on hover for discoverability
 - **Bidirectional sidebar ↔ map sync:**
   - Selecting a state in the sidebar State dropdown zooms the browse map to that state and loads its gages
   - Selecting a state from the in-map dropdown also populates the sidebar State and Gage dropdowns
@@ -222,15 +222,20 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 
 ---
 
-## Known Issues
-
-| ID | Description |
-|----|-------------|
-| U13 | Browse map marker colors all show gray — `_fetchStateConditions` batch IV + daily-stats calls are wired up but color is not being applied to markers. Under investigation. |
-
----
-
 ## Changelog
+
+### 0.32 — 2026-03-27 — Browse map: state polygon click to select state
+
+- Added: Clickable US state boundary layer (simplified GeoJSON, `public/us-states.json`, 86 KB) overlaid on the browse map; clicking a state polygon highlights it with a dashed blue outline, zooms to that state, and populates the sidebar State and Gage dropdowns — completing the two-way map↔sidebar sync
+- Added: Polygon highlight replaces the previous bounding-box rectangle for all state selection paths (polygon click, in-map dropdown, and sidebar dropdown); dashed rectangle is retained as a fallback if the GeoJSON asset fails to load
+- Added: State polygons show a light blue tint on hover so the clickable layer is discoverable
+- Technical: GeoJSON layer is added to the map with `bringToBack()` so state polygons always render below gage markers; marker hover/click is never blocked; GeoJSON is fetched once on first map open and cached in memory across reopens
+
+### 0.31 — 2026-03-27 — Browse map: opt-in marker clustering (U15)
+
+- Changed: Individual colored dots are now the default marker display — Leaflet.markercluster is no longer the default; gages render as separate dots for immediate visual detail at state zoom levels
+- Added: "Cluster markers" checkbox at the bottom of the map legend enables opt-in clustering via `_toggleClustering()`; unchecking returns to individual dots
+- Added: AK/HI/PR inset maps always use individual markers regardless of the cluster toggle
 
 ### 0.30 — 2026-03-27 — Browse map: inset maps hide on zoom-in (U14)
 
