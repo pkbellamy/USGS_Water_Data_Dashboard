@@ -162,14 +162,15 @@ This is the target UX for Feature A2 (full statistical context).
 
 **Request:** Clicking a US state polygon on the browse map should highlight the state and populate the sidebar State + Stream Gage dropdowns — the same result as choosing from the sidebar State dropdown, but driven from the map.
 
-**What already exists:** `zoomBrowseMapToState(stateCode)` pans and zooms the browse map when the sidebar state dropdown changes. This feature completes the two-way sync.
+**Status:** Implemented v0.32
 
-**Implementation sketch:**
-- Overlay a US states GeoJSON layer on the browse map (low-res boundaries — Census TIGER simplified or a CDN-hosted topojson, ~100 KB)
-- On click, read the state FIPS/abbrev from the feature properties, set `#stateSelect.value`, call `loadSitesForState()`
-- Highlight the clicked polygon via Leaflet `setStyle`; clear highlight when a different state is clicked or map returns to CONUS view
+---
 
-**Status:** Planned
+### Feature: State marker filter
+
+**Request:** Selecting a state should hide all out-of-state gage markers on the map and suppress viewport mode; a "✕ Clear filter" button restores all markers.
+
+**Status:** Implemented v0.33
 
 ---
 

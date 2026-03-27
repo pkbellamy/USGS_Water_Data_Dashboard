@@ -134,6 +134,7 @@ let _stateGeoJson      = null;  // cached GeoJSON data — survives map close/re
 let _stateGeoLayer     = null;  // Leaflet L.geoJSON layer — reset each close
 let _selectedStateFeat = null;  // currently highlighted GeoJSON feature layer
 let _stateSelectEl     = null;  // ref to the in-map state <select> element
+let _stateFilter       = null;  // active state code filter, or null = show all
 const _siteIndex     = new Map(); // siteCode → { name, lat, lon, condition, trend, value, unit, paramCode, dateTime, marker }
 const _loadedStates  = new Set();
 const _pendingStates = new Set();
@@ -171,6 +172,7 @@ export function closeBrowseMap(saveState = false) {
     _stateGeoLayer     = null;
     _selectedStateFeat = null;
     _stateSelectEl     = null;
+    _stateFilter       = null;
     // _stateGeoJson intentionally not cleared — cache persists across reopens
     _siteIndex.clear();
     _loadedStates.clear();
@@ -187,6 +189,7 @@ export function zoomBrowseMapToState(stateCode) {
     _map.fitBounds([[s, w], [n, e]], { padding: [20, 20] });
     _highlightState(stateCode);
     if (_stateSelectEl && _stateSelectEl.value !== stateCode) _stateSelectEl.value = stateCode;
+    _applyStateFilter(stateCode);
 }
 
 /**
@@ -366,7 +369,7 @@ function _toggleClustering(enable) {
     for (const entry of _siteIndex.values()) {
         if (!entry.marker) continue;
         from.removeLayer(entry.marker);
-        to.addLayer(entry.marker);
+        if (_inFilterState(entry.lat, entry.lon)) to.addLayer(entry.marker);
     }
 }
 
@@ -416,6 +419,7 @@ function _addStateGeoLayer() {
                     const [s, w, n, east] = STATE_BOUNDS[stateCode];
                     _map.fitBounds([[s, w], [n, east]], { padding: [20, 20] });
                     if (_stateSelectEl) _stateSelectEl.value = stateCode;
+                    _applyStateFilter(stateCode);
                     if (_onMapStateSelect) _onMapStateSelect(stateCode);
                 },
             });
@@ -567,7 +571,8 @@ async function _loadVisibleStates() {
     }
 
     const toLoad = _getVisibleStates()
-        .filter(c => !_loadedStates.has(c) && !_pendingStates.has(c));
+        .filter(c => !_loadedStates.has(c) && !_pendingStates.has(c))
+        .filter(c => !_stateFilter || c === _stateFilter);
     if (toLoad.length === 0) {
         _notifyViewportSites();
         return;
@@ -600,13 +605,17 @@ async function _loadVisibleStates() {
     });
 
     if (statusEl && _map) {
-        const activeLayer = _isClustering ? _clusterGroup : _plainLayer;
-        const total      = activeLayer ? activeLayer.getLayers().length : 0;
-        const areasLoaded = _loadedStates.size;
-        const areasTotal  = Object.keys(STATE_BOUNDS).length;
-        statusEl.textContent = areasLoaded < areasTotal
-            ? `${total.toLocaleString()} gages loaded (${areasLoaded}/${areasTotal} areas) — pan or zoom to load more`
-            : `${total.toLocaleString()} active gages — hover a marker for conditions`;
+        if (_stateFilter) {
+            _refreshFilterStatus();
+        } else {
+            const activeLayer = _isClustering ? _clusterGroup : _plainLayer;
+            const total      = activeLayer ? activeLayer.getLayers().length : 0;
+            const areasLoaded = _loadedStates.size;
+            const areasTotal  = Object.keys(STATE_BOUNDS).length;
+            statusEl.textContent = areasLoaded < areasTotal
+                ? `${total.toLocaleString()} gages loaded (${areasLoaded}/${areasTotal} areas) — pan or zoom to load more`
+                : `${total.toLocaleString()} active gages — hover a marker for conditions`;
+        }
     }
 
     _notifyViewportSites();
@@ -621,11 +630,71 @@ async function _loadVisibleStates() {
     });
 }
 
+// ── State marker filter ───────────────────────────────────────────────────────
+
+/** Returns true when the lat/lon is within the active filter state, or when no filter is set. */
+function _inFilterState(lat, lon) {
+    if (!_stateFilter) return true;
+    const [s, w, n, e] = STATE_BOUNDS[_stateFilter];
+    return lat >= s && lat <= n && lon >= w && lon <= e;
+}
+
+/** Rebuild the status bar with a gage count and "✕ Clear filter" button. */
+function _refreshFilterStatus() {
+    const statusEl = document.getElementById('browseMapStatus');
+    if (!statusEl) return;
+    const allNames = { ...STATE_NAMES, ...EXTRA_NAMES };
+    const stateName = allNames[_stateFilter] || _stateFilter;
+    let count = 0;
+    for (const entry of _siteIndex.values()) {
+        if (entry.marker && _inFilterState(entry.lat, entry.lon)) count++;
+    }
+    statusEl.innerHTML =
+        `Showing ${count.toLocaleString()} gages in ${escapeHtml(stateName)} ` +
+        `<button class="bm-clear-filter-btn" type="button">\u2715 Clear filter</button>`;
+    statusEl.querySelector('.bm-clear-filter-btn')
+        .addEventListener('click', _clearStateFilter);
+}
+
+/** Show only markers within the selected state; suppress viewport mode. */
+function _applyStateFilter(stateCode) {
+    _stateFilter = stateCode;
+    const activeLayer = _isClustering ? _clusterGroup : _plainLayer;
+    if (!activeLayer) return;
+    for (const entry of _siteIndex.values()) {
+        if (!entry.marker) continue;
+        const inState = _inFilterState(entry.lat, entry.lon);
+        const inLayer = activeLayer.hasLayer(entry.marker);
+        if ( inState && !inLayer) activeLayer.addLayer(entry.marker);
+        if (!inState &&  inLayer) activeLayer.removeLayer(entry.marker);
+    }
+    _refreshFilterStatus();
+}
+
+/** Restore all loaded markers and resume normal viewport behavior. */
+function _clearStateFilter() {
+    _stateFilter = null;
+    const activeLayer = _isClustering ? _clusterGroup : _plainLayer;
+    if (activeLayer) {
+        for (const entry of _siteIndex.values()) {
+            if (!entry.marker) continue;
+            if (!activeLayer.hasLayer(entry.marker)) activeLayer.addLayer(entry.marker);
+        }
+    }
+    const statusEl = document.getElementById('browseMapStatus');
+    if (statusEl && activeLayer) {
+        const total = activeLayer.getLayers().length;
+        statusEl.textContent = `${total.toLocaleString()} active gages — hover a marker for conditions`;
+    }
+    _notifyViewportSites();
+}
+
 /**
  * Filter _siteIndex to sites within the current map bounds and fire
  * _onViewportSites(sites, totalCount). Results sorted by name, capped at 500.
  */
 function _notifyViewportSites() {
+    if (_stateFilter) return;
     if (!_onViewportSites || !_map) return;
     const b = _map.getBounds();
     const n = b.getNorth(), s = b.getSouth(), e = b.getEast(), w = b.getWest();
@@ -691,7 +760,11 @@ function _addSitesToCluster(sites, targetLayer = null) {
             }, { minWidth: 210, maxWidth: 300 });
         }
 
-        target.addLayer(m);
+        if (isMain) {
+            if (_inFilterState(site.lat, site.lon)) target.addLayer(m);
+        } else {
+            target.addLayer(m);   // inset maps are never filtered
+        }
     });
 }
 

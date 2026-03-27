@@ -2,7 +2,7 @@
 
 A browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Services API](https://waterservices.usgs.gov/).
 
-**Current version:** 0.32 (2026-03-27)
+**Current version:** 0.33 (2026-03-27)
 
 ---
 
@@ -117,11 +117,12 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 - **Hover a marker** → popup with live current conditions: discharge value @ HH:MM TZ, relative time ("36 minutes ago"), percentile condition ("Much below normal for this day-of-year"), and trend (Rising / Remaining steady / Falling); popup stays open while hovering so **Load Full Data →** button remains clickable
 - **Color-coded markers** by streamflow percentile condition (USGS scheme): dark blue = much above normal (>P90), teal = above normal (P76–P90), green = normal (P25–P75), orange = below normal (P10–P24), dark red = much below normal (<P10), gold = not flowing, white = not ranked, gray = no recent data; a legend appears in the bottom-right corner of the map; colors populate asynchronously after markers load (parallel batch IV + stats fetch per state)
 - **Location search:** floating search box inside the map accepts city, town, state, or zip code and zooms to the result (Nominatim/OSM)
-- **State selection:** click any state polygon directly on the map, or use the floating state dropdown (top-right), to zoom to that state, highlight its boundary with a dashed blue outline, and populate the sidebar State and Gage dropdowns with that state's gages; state polygons show a light blue tint on hover for discoverability
+- **State selection:** click any state polygon directly on the map, or use the floating state dropdown (top-right), to zoom to that state, highlight its boundary with a dashed blue outline, populate the sidebar State and Gage dropdowns, and filter the map markers to show only that state's gages; state polygons show a light blue tint on hover for discoverability
+- **State marker filter:** selecting a state (by polygon click or either dropdown) hides all out-of-state gage markers — only the selected state's gages remain visible on the map; a red **"✕ Clear filter"** button appears in the status bar to restore all loaded markers and resume normal viewport mode
 - **Bidirectional sidebar ↔ map sync:**
-  - Selecting a state in the sidebar State dropdown zooms the browse map to that state and loads its gages
-  - Selecting a state from the in-map dropdown also populates the sidebar State and Gage dropdowns
-  - Panning or zooming the map auto-updates the sidebar Gage dropdown to show gages visible in the current viewport (up to 500, with count header and "zoom in to narrow" notice when capped)
+  - Selecting a state in the sidebar State dropdown zooms the browse map to that state, loads its gages, and applies the state filter
+  - Selecting a state from the in-map dropdown also populates the sidebar State and Gage dropdowns and applies the state filter
+  - Panning or zooming the map auto-updates the sidebar Gage dropdown to show gages visible in the current viewport (up to 500, with count header and "zoom in to narrow" notice when capped); viewport mode is suppressed while a state filter is active
 - **← Back to Map:** appears in the sidebar after navigating to a chart via the browse map; returns to the map at the same center and zoom; persists across page reloads
 - **Browse Map / Back to Map center on selected gage:** when a gage was loaded via the State → Gage dropdowns, opening the map centers on that gage's location (zoom 10) rather than the default CONUS view
 
@@ -223,6 +224,17 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 ---
 
 ## Changelog
+
+### 0.33 — 2026-03-27 — Browse map: state marker filter
+
+- Added: Selecting a state (by polygon click, in-map dropdown, or sidebar dropdown) now hides all out-of-state gage markers — only the selected state's gages remain visible on the map
+- Added: A red **"✕ Clear filter"** button appears in the status bar while a filter is active; clicking it restores all loaded markers and resumes normal viewport mode
+- Added: Status bar shows "Showing N gages in [State]" while a filter is active, updating when the state's gages finish lazy-loading
+- Added: Selecting a new state while a filter is active replaces the filter in a single pass (no intermediate clear required)
+- Added: "Cluster markers" toggle respects the active filter when moving markers between layers
+- Technical: `_stateFilter` module variable; `_inFilterState(lat, lon)` bounding-box guard; `_applyStateFilter()` / `_clearStateFilter()` / `_refreshFilterStatus()` functions; `_notifyViewportSites()` suppressed while filter is active; `_addSitesToCluster()` and `_toggleClustering()` guard main-map additions by `_inFilterState`; AK/HI/PR inset maps are unaffected by the state filter
+- Fixed: Lazy-loaded gages that arrive after the filter is applied are correctly hidden/shown based on the active filter state
+- Fixed: Filter is always reset (`_stateFilter = null`) when the browse map is closed, so reopening always starts with all markers visible
 
 ### 0.32 — 2026-03-27 — Browse map: state polygon click to select state
 

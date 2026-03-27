@@ -1087,6 +1087,19 @@ html, body {
     font-family: 'Courier Prime', monospace;
     flex-shrink: 0;
 }
+.bm-clear-filter-btn {
+    margin-left: 10px;
+    padding: 1px 8px;
+    font-size: 0.9em;
+    cursor: pointer;
+    background: #c0392b;
+    color: #fff;
+    border: none;
+    border-radius: 3px;
+    vertical-align: middle;
+    font-family: inherit;
+}
+.bm-clear-filter-btn:hover { background: #a93226; }
 
 /* ─── Browse-map popup content ───────────────────────────────────────────────── */
 /* Scoped to #browseMapContainer to avoid affecting the mini-map popup */
