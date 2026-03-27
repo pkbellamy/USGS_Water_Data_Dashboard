@@ -1235,6 +1235,21 @@ html, body {
     white-space: nowrap;
 }
 
+.bm-legend-divider {
+    border: none;
+    border-top: 1px solid #e0e0e0;
+    margin: 5px 0 4px;
+}
+
+.bm-legend-toggle {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: #555;
+    cursor: pointer;
+    user-select: none;
+}
+
 /* ─── Browse-map inset maps (AK / HI / PR) ──────────────────────────────────── */
 .bm-inset-wrapper {
     position: absolute;

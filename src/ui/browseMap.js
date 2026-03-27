@@ -112,7 +112,9 @@ const CONDITION_LEGEND = [
 
 // ── Module state ─────────────────────────────────────────────────────────────
 let _map               = null;
-let _clusterGroup      = null;
+let _clusterGroup      = null;  // L.markerClusterGroup — used only when clustering is on
+let _plainLayer        = null;  // L.layerGroup — used when clustering is off (default)
+let _isClustering      = false; // false = individual dots (default); true = opt-in clustering
 let _loadHandler       = null;
 let _onSelect          = null;
 let _onMapStateSelect  = null;
@@ -151,6 +153,8 @@ export function closeBrowseMap(saveState = false) {
         _map = null;
     }
     _clusterGroup      = null;
+    _plainLayer        = null;
+    _isClustering      = false;
     _onSelect          = null;
     _onMapStateSelect  = null;
     _onViewportSites   = null;
@@ -226,8 +230,10 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
         attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(_map);
 
+    _plainLayer   = L.layerGroup();
     _clusterGroup = L.markerClusterGroup({ chunkedLoading: true });
-    _map.addLayer(_clusterGroup);
+    _isClustering = false;
+    _map.addLayer(_plainLayer);   // default: individual markers, no clustering
 
     // Restore previous position, or center on current gage, or show CONUS
     if (_savedMapState) {
@@ -319,11 +325,35 @@ function _addLegend() {
                         `<span class="bm-legend-label">${label}</span>` +
                         (range ? `<span class="bm-legend-range">${range}</span>` : '') +
                         `</div>`;
-                }).join('');
+                }).join('') +
+                '<div class="bm-legend-divider"></div>' +
+                '<label class="bm-legend-toggle">' +
+                '<input type="checkbox" id="bm-cluster-toggle"> Cluster markers' +
+                '</label>';
+            div.querySelector('#bm-cluster-toggle')
+               .addEventListener('change', e => _toggleClustering(e.target.checked));
             return div;
         },
     });
     _map.addControl(new LegendControl());
+}
+
+/** Switch between individual markers (default) and clustered markers (opt-in). */
+function _toggleClustering(enable) {
+    if (enable === _isClustering) return;
+    _isClustering = enable;
+
+    const from = enable ? _plainLayer   : _clusterGroup;
+    const to   = enable ? _clusterGroup : _plainLayer;
+
+    _map.removeLayer(from);
+    _map.addLayer(to);
+
+    for (const entry of _siteIndex.values()) {
+        if (!entry.marker) continue;
+        from.removeLayer(entry.marker);
+        to.addLayer(entry.marker);
+    }
 }
 
 function _updateInsetsVisibility() {
@@ -382,20 +412,20 @@ function _createInsets() {
 
         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(iMap);
 
-        const iCluster = L.markerClusterGroup({ chunkedLoading: true });
-        iMap.addLayer(iCluster);
+        const iLayer = L.layerGroup();
+        iMap.addLayer(iLayer);
 
         const [s, w, n, e] = STATE_BOUNDS[code];
         iMap.fitBounds([[s, w], [n, e]], { padding: [4, 4] });
 
         let active = true;
-        _insetMaps.push({ map: iMap, clusterGroup: iCluster, code, deactivate: () => { active = false; } });
+        _insetMaps.push({ map: iMap, code, deactivate: () => { active = false; } });
 
         // Load sites then async color them
         _fetchSitesWithCoords(code)
             .then(sites => {
                 if (!active) return;
-                _addSitesToCluster(sites, iCluster);
+                _addSitesToCluster(sites, iLayer);
                 return _fetchStateConditions(code, sites.map(s => s.code));
             })
             .then(condData => {
@@ -475,7 +505,8 @@ async function _loadVisibleStates() {
     });
 
     if (statusEl && _map) {
-        const total      = _clusterGroup ? _clusterGroup.getLayers().length : 0;
+        const activeLayer = _isClustering ? _clusterGroup : _plainLayer;
+        const total      = activeLayer ? activeLayer.getLayers().length : 0;
         const areasLoaded = _loadedStates.size;
         const areasTotal  = Object.keys(STATE_BOUNDS).length;
         statusEl.textContent = areasLoaded < areasTotal
@@ -516,9 +547,11 @@ function _notifyViewportSites() {
 
 // ── Marker management ─────────────────────────────────────────────────────────
 
-function _addSitesToCluster(sites, targetCluster = _clusterGroup) {
+function _addSitesToCluster(sites, targetLayer = null) {
     const L = window.L;
-    const isMain = targetCluster === _clusterGroup;
+    // null = main map; resolve to the currently active layer (plain or cluster)
+    const isMain = targetLayer === null;
+    const target = targetLayer ?? (_isClustering ? _clusterGroup : _plainLayer);
 
     sites.forEach(site => {
         // All sites (main + inset) go into _siteIndex for condition tracking
@@ -563,7 +596,7 @@ function _addSitesToCluster(sites, targetCluster = _clusterGroup) {
             }, { minWidth: 210, maxWidth: 300 });
         }
 
-        targetCluster.addLayer(m);
+        target.addLayer(m);
     });
 }
 
