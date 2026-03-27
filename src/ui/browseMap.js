@@ -525,6 +525,12 @@ function _addSitesToCluster(sites, targetCluster = _clusterGroup) {
             weight: 1.5, opacity: 1, fillOpacity: 0.9,
         });
         entry.marker = m;
+        // Immediately re-apply cached condition color if available from a prior load,
+        // so markers appear colored on re-open before the fresh fetch completes.
+        if (entry.condition) {
+            const cached = CONDITION_COLORS[entry.condition] ?? CONDITION_COLORS['no-data'];
+            m.setStyle({ fillColor: cached.fill, color: cached.border });
+        }
 
         if (isMain) {
             // Main map: hover to open shared popup
@@ -724,8 +730,11 @@ async function _fetchStateConditions(state, siteCodes) {
             if (!code) continue;
             const p10 = parseFloat(c[p10i]), p25 = parseFloat(c[p25i]),
                   p75 = parseFloat(c[p75i]), p90 = parseFloat(c[p90i]);
-            // p75 may be blank for some sites/days; require p10/p25/p90 at minimum
-            if (!isNaN(p10) && !isNaN(p25) && !isNaN(p90))
+            // p75 and p90 may be blank for sites with limited historical record;
+            // require only p10 and p25. NaN values stored for p75/p90 are handled
+            // safely — JS comparisons with NaN return false, so those thresholds
+            // are skipped gracefully rather than misclassifying the site as not-ranked.
+            if (!isNaN(p10) && !isNaN(p25))
                 statsBySite.set(code, { P10: p10, P25: p25, P75: p75, P90: p90 });
         }
     };
@@ -734,8 +743,10 @@ async function _fetchStateConditions(state, siteCodes) {
     const dischargeSites = [...ivBySite.entries()]
         .filter(([, v]) => v.paramCode === '00060')
         .map(([k]) => k);
-    for (let i = 0; i < dischargeSites.length; i += STATS_BATCH) {
-        const chunk = dischargeSites.slice(i, i + STATS_BATCH);
+    const statsChunks = [];
+    for (let i = 0; i < dischargeSites.length; i += STATS_BATCH)
+        statsChunks.push(dischargeSites.slice(i, i + STATS_BATCH));
+    await Promise.allSettled(statsChunks.map(async chunk => {
         try {
             const url = `https://waterservices.usgs.gov/nwis/stat/?format=rdb` +
                 `&sites=${chunk.join(',')}&statReportType=daily` +
@@ -743,7 +754,7 @@ async function _fetchStateConditions(state, siteCodes) {
             const resp = await fetch(url);
             if (resp.ok) _parseStats(await resp.text());
         } catch (_) { /* chunk degrades to not-ranked */ }
-    }
+    }));
 
     // 3. Merge IV + stats → condition classification
     const out = new Map();
