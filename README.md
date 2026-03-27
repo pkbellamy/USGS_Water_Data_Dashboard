@@ -2,7 +2,7 @@
 
 A browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Services API](https://waterservices.usgs.gov/).
 
-**Current version:** 0.27 (2026-03-26)
+**Current version:** 0.30 (2026-03-27)
 
 ---
 
@@ -231,6 +231,23 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 
 ## Changelog
 
+### 0.30 — 2026-03-27 — Browse map: inset maps hide on zoom-in (U14)
+
+- Fixed (U14): AK/HI/PR inset maps now hide automatically when the main map is zoomed in to state/regional level (zoom ≥ 6) and reappear when zooming back out to national scale (zoom ≤ 5). Threshold aligns with `MIN_ZOOM_LOAD` — insets are visible exactly when no gages are loaded in the main map. Show/hide uses a CSS `opacity`+`visibility` transition (0.25 s); inset Leaflet maps remain alive in the background so data is instant on zoom-out. Initial visibility is set correctly when opening from a saved zoomed-in state.
+
+### 0.29 — 2026-03-27 — Browse map: marker condition colors now populate correctly (U13)
+
+- Fixed (U13 — primary): `_parseStats` guard required `!isNaN(p90)`, but the USGS statistics service frequently returns a blank `p90_va` column for sites with limited historical record (`parseFloat('') === NaN`). This excluded those sites from `statsBySite`, forcing `condition = 'not-ranked'` (#EEEEEE ≈ white) for most markers. Fix: guard now requires only `p10` and `p25`; NaN values for `p75`/`p90` are stored and handled gracefully — JS comparisons with NaN return false, so those classification thresholds are skipped rather than misclassifying the site.
+- Fixed (U13 — secondary): Stats batch requests were sequential (awaited one by one in a `for` loop). Large states (e.g. Texas, ~400 discharge sites → 40 batches × ~2 s each ≈ 80 s) would never visibly update marker colors before the user navigated away. Replaced with `Promise.allSettled` parallel dispatch; all batches now complete in ~3–5 s.
+- Fixed (U13 — minor UX): On map re-open, existing `_siteIndex` condition data was ignored and all markers reset to gray. New markers now immediately re-apply the cached condition color before the fresh fetch completes.
+
+### 0.28 — 2026-03-27 — Browse map: IV and stats fetch corrections
+
+- Fixed: Removed `hasDataTypeCd=iv` from the state-wide IV URL — this parameter is valid only for `/nwis/site/`, not `/nwis/iv/`; its presence caused HTTP 400 on every state-level discharge fetch
+- Fixed: Stats fetch now uses `sites=` (batched ≤ 10) instead of `stateCd=` (not supported by the statistics service); removed `beginDt`/`endDt` parameters (wrong approach — stats returns all 365 calendar-day rows; today's row is now filtered client-side by `month_nu`/`day_nu`)
+- Added: Per-site discharge fallback (batched ≤ 100) for sites missed by the state-wide query; gage-height (`00065`) used as second fallback for sites with no discharge data
+- Fixed: Discharge data takes precedence over gage height when both are available; popup parameter label now reflects the actual measurement via `getParamLabel(paramCode)`
+
 ### 0.27 — 2026-03-26 — Browse map: hover popups, condition colors, gage-centered open
 
 **Browse map — popups:**
@@ -243,7 +260,7 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 - Added: `_applyConditionColors()` updates each marker's `fillColor`/`color` in place via stored marker references in `_siteIndex`
 - Added: `CONDITION_COLORS` and `CONDITION_LEGEND` constants matching the USGS National Water Dashboard color scheme
 - Added: Streamflow Condition legend control (bottom-right corner) listing all 8 categories with percentile ranges
-- Known issue: marker colors currently remain gray — root cause under investigation (see Known Issues)
+- Fixed in v0.29: marker colors were initially not applying due to a stats parser guard bug (see v0.29 entry)
 
 **Browse map — other:**
 - Fixed (B1 / viewport): Viewport site list cap raised from 150 → 500; truncation notice now reads "Showing 500 of N — zoom in to narrow the list" when the cap is hit
