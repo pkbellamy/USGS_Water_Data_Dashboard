@@ -2,7 +2,7 @@
 
 A browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Services API](https://waterservices.usgs.gov/).
 
-**Current version:** 0.35 (2026-03-27)
+**Current version:** 0.36 (2026-03-27)
 
 ---
 
@@ -10,6 +10,7 @@ A browser dashboard for exploring real-time and historical streamflow data from 
 
 - **[DEVELOPMENT.md](DEVELOPMENT.md)** — dev server start/stop/HMR, testing, building, project structure
 - **[DEPLOYMENT.md](DEPLOYMENT.md)** — production hosting (GitHub Pages, Netlify, Cloudflare, AWS), CI/CD, security headers, custom domains
+- **[ENVIRODIY.md](ENVIRODIY.md)** — research notes on integrating EnviroDIY / Monitor My Watershed as an additional map layer (currently blocked on CORS; revisit when a formal API ships)
 
 ---
 
