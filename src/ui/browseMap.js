@@ -406,7 +406,8 @@ function _addLegend() {
                 '<div class="bm-legend-divider"></div>' +
                 '<label class="bm-legend-toggle">' +
                 '<input type="checkbox" id="bm-cluster-toggle"> Cluster markers' +
-                '</label>';
+                '</label>' +
+                '<div class="bm-legend-hint">Shift+drag to zoom to area</div>';
             div.querySelector('#bm-cluster-toggle')
                .addEventListener('change', e => _toggleClustering(e.target.checked));
             return div;
