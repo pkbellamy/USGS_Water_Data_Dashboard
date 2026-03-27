@@ -2,7 +2,7 @@
 
 A browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Services API](https://waterservices.usgs.gov/).
 
-**Current version:** 0.26 (2026-03-26)
+**Current version:** 0.27 (2026-03-26)
 
 ---
 
@@ -113,14 +113,16 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 - Opens automatically on app start — the national gage map is the starting point
 - All active USGS IV stream gages plotted as clustered markers (Leaflet.markercluster); gages load lazily by viewport at zoom ≥ 6
 - Default view: contiguous 48 states (CONUS fitBounds); Alaska, Hawaii, and Puerto Rico shown as interactive inset mini-maps (bottom-left row)
-- Click a marker → popup with live current conditions (last 2 h; priority: streamflow → gage height → temperature → other) + **Load Full Data →** button
+- **Hover a marker** → popup with live current conditions: discharge value @ HH:MM TZ, relative time ("36 minutes ago"), percentile condition ("Much below normal for this day-of-year"), and trend (Rising / Remaining steady / Falling); popup stays open while hovering so **Load Full Data →** button remains clickable
+- **Color-coded markers** by streamflow percentile condition (USGS scheme): dark blue = much above normal (>P90), teal = above normal (P76–P90), green = normal (P25–P75), orange = below normal (P10–P24), dark red = much below normal (<P10), gold = not flowing, white = not ranked, gray = no recent data; a legend appears in the bottom-right corner of the map *(Note: marker color fetch currently unresolved — all markers show gray; under investigation)*
 - **Location search:** floating search box inside the map accepts city, town, state, or zip code and zooms to the result (Nominatim/OSM)
 - **State zoom:** floating dropdown inside the map zooms to any of 52 US jurisdictions and draws a dashed highlight rectangle
 - **Bidirectional sidebar ↔ map sync:**
   - Selecting a state in the sidebar State dropdown zooms the browse map to that state and loads its gages
   - Selecting a state from the in-map dropdown also populates the sidebar State and Gage dropdowns
-  - Panning or zooming the map auto-updates the sidebar Gage dropdown to show gages visible in the current viewport (up to 150, with count header)
+  - Panning or zooming the map auto-updates the sidebar Gage dropdown to show gages visible in the current viewport (up to 500, with count header and "zoom in to narrow" notice when capped)
 - **← Back to Map:** appears in the sidebar after navigating to a chart via the browse map; returns to the map at the same center and zoom; persists across page reloads
+- **Browse Map / Back to Map center on selected gage:** when a gage was loaded via the State → Gage dropdowns, opening the map centers on that gage's location (zoom 10) rather than the default CONUS view
 
 ### Site Selection
 - **State → Gage cascade:** Select a US state to load all active stream gages, then pick a specific gage from the dropdown.
@@ -223,12 +225,30 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 
 | ID | Description |
 |----|-------------|
-| B1 | State → Stream Gage dropdown truncates mid-alphabet for high-gage-count states — USGS API result cap is being hit. Pagination or a raised limit is planned. |
-| U12 | "← Back to Map" / "Browse Map" buttons open the map at the default CONUS view when a gage was selected via the State dropdown (not the map). Ideally the map would center on the selected gage's location. |
+| U13 | Browse map marker colors all show gray — `_fetchStateConditions` batch IV + daily-stats calls are wired up but color is not being applied to markers. Under investigation. |
 
 ---
 
 ## Changelog
+
+### 0.27 — 2026-03-26 — Browse map: hover popups, condition colors, gage-centered open
+
+**Browse map — popups:**
+- Changed: Marker popups now open on hover instead of click; popup stays open while the mouse is over it so the "Load Full Data →" button remains clickable; 300 ms grace period prevents accidental close when moving between marker and popup
+- Enhanced popup content: discharge value + unit @ HH:MM TZ, relative time ("36 minutes ago"), percentile condition label ("Much below normal for this day-of-year"), and trend direction ("Rising" / "Remaining steady" / "Falling")
+- Inset maps (AK/HI/PR) retain click-to-open behavior (insets too small for reliable hover)
+
+**Browse map — condition colors:**
+- Added: `_fetchStateConditions()` fires two batch API calls per state after markers load — one for current discharge (IV service, last 2 h) and one for today's daily percentile stats (statistics service, `beginDt`/`endDt` = today) — then classifies each site into a condition category
+- Added: `_applyConditionColors()` updates each marker's `fillColor`/`color` in place via stored marker references in `_siteIndex`
+- Added: `CONDITION_COLORS` and `CONDITION_LEGEND` constants matching the USGS National Water Dashboard color scheme
+- Added: Streamflow Condition legend control (bottom-right corner) listing all 8 categories with percentile ranges
+- Known issue: marker colors currently remain gray — root cause under investigation (see Known Issues)
+
+**Browse map — other:**
+- Fixed (B1 / viewport): Viewport site list cap raised from 150 → 500; truncation notice now reads "Showing 500 of N — zoom in to narrow the list" when the cap is hit
+- Fixed (U12): "Browse Map" and "← Back to Map" now open centered on the selected gage's location (zoom 10) when the gage was chosen via the State → Gage dropdowns; falls back to saved map position or CONUS view if no gage is loaded
+- Added: `_currentSiteLoc` module variable in `main.js` captures gage lat/lon from each successful data fetch and passes it to `openBrowseMap()` as `initialCenter`
 
 ### 0.26 — 2026-03-26 — Layout and UX fixes
 
@@ -473,13 +493,13 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 | ✅ Done | 0.24 | Bug fixes — parameter fetch AbortController (L5), percentile band gap annotation (L6) |
 | ✅ Done | 0.25 | UX improvements (U2–U8) + map fixes: stream-only filter, consolidated popup, Back to Map |
 | ✅ Done | 0.26 | Layout fixes — pinned Load Data (U9), Back to Map in sidebar (U10), single-viewport chart (U11), compacted info/stats panels, SVG height fix |
+| ✅ Done | 0.27 | Browse map: hover popups with enhanced content (value/time/condition/trend), condition color scheme + legend, viewport cap raised to 500, Browse Map centers on selected gage |
 
 ### Open bugs
 
 | ID | Description |
 |----|-------------|
-| B1 | State → Stream Gage dropdown truncates mid-alphabet for large states — USGS API result cap exceeded; fix: paginate or raise limit |
-| U12 | Browse Map / Back to Map opens at CONUS view when gage was selected via State dropdown (not the map) — should center on gage location |
+| U13 | Browse map marker colors all show gray — batch IV + daily-stats fetch is wired but `_applyConditionColors` is not updating markers; root cause undiagnosed |
 
 ### Future features
 
@@ -487,7 +507,6 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 |----------|---------|
 | Medium | **Click state on browse map** — overlay US state boundary GeoJSON; clicking a state highlights it and populates the sidebar State + Gage dropdowns (completes two-way map↔sidebar sync) |
 | Medium | **Rectangle area selection on browse map** — drag to draw a bounding box, zoom to area, sidebar gage list reflects visible gages (extends existing viewport→sidebar sync) |
-| Low | **Marker color by flow condition** — color-code browse map markers by above/below/normal; requires upfront fetch for all visible gages |
 | Low | **Persist map center/zoom** — remember last browse map position in localStorage across sessions |
 | Low | **Search/filter gages by name** within browse map |
 | Low | **EnviroDIY Mayfly datalogger stations** — additional map/data layer alongside USGS gages; requires API investigation |

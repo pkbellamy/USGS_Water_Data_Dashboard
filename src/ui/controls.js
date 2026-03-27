@@ -53,7 +53,7 @@ const VIEWPORT_VALUE = '_viewport';
 /**
  * Populate the sidebar site list with gages currently visible in the browse map.
  * Injects a synthetic "Visible in map" option into stateSelect to signal viewport mode.
- * @param {{ code: string, name: string }[]} sites — up to 150 visible gages, sorted by name
+ * @param {{ code: string, name: string }[]} sites — up to 500 visible gages, sorted by name
  * @param {number} totalCount — actual count before the 150 cap
  */
 export function updateSiteSelectFromViewport(sites, totalCount) {

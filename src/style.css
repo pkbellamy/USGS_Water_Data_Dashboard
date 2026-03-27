@@ -1105,6 +1105,7 @@ html, body {
     color: #1a1a2e;
     line-height: 1.35;
     margin-bottom: 2px;
+    text-align: center;
 }
 
 .bm-popup-code {
@@ -1114,37 +1115,45 @@ html, body {
     margin-bottom: 8px;
     padding-bottom: 8px;
     border-bottom: 1px solid #eee;
+    text-align: center;
 }
 
-.bm-popup-cond {
+.bm-popup-body {
     min-height: 44px;
     margin-bottom: 10px;
-}
-
-.bm-popup-value {
-    font-size: 1.25em;
-    font-weight: 700;
-    color: #2d5016;
-    font-family: 'Courier Prime', monospace;
-    line-height: 1.2;
-}
-
-.bm-popup-unit {
-    font-size: 0.65em;
-    color: #666;
-    font-weight: 400;
+    text-align: center;
 }
 
 .bm-popup-param {
     font-size: 0.75em;
     color: #555;
-    margin-top: 3px;
+    margin-bottom: 3px;
+}
+
+.bm-popup-value-line {
+    font-size: 1.15em;
+    font-weight: 700;
+    color: #1a1a2e;
+    font-family: 'Courier Prime', monospace;
+    line-height: 1.3;
+    margin-bottom: 2px;
 }
 
 .bm-popup-time {
     font-size: 0.72em;
     color: #999;
-    margin-top: 1px;
+    margin-bottom: 4px;
+}
+
+.bm-popup-condition {
+    font-size: 0.78em;
+    color: #333;
+    margin-bottom: 2px;
+}
+
+.bm-popup-trend {
+    font-size: 0.78em;
+    color: #555;
 }
 
 .bm-popup-loading {
@@ -1176,6 +1185,55 @@ html, body {
 }
 
 .bm-popup-load-btn:hover { background: #2d6a9f; }
+
+/* ─── Browse-map condition legend ─────────────────────────────────────────── */
+.bm-legend {
+    background: rgba(255, 255, 255, 0.94);
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    padding: 8px 10px;
+    font-family: 'Inter', system-ui, sans-serif;
+    font-size: 11px;
+    line-height: 1.4;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+    max-width: 210px;
+}
+
+.bm-legend-title {
+    font-weight: 700;
+    font-size: 11px;
+    color: #1a1a2e;
+    margin-bottom: 6px;
+    border-bottom: 1px solid #e0e0e0;
+    padding-bottom: 4px;
+}
+
+.bm-legend-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 3px;
+}
+
+.bm-legend-dot {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 1.5px solid;
+    flex-shrink: 0;
+}
+
+.bm-legend-label {
+    color: #333;
+    flex: 1;
+}
+
+.bm-legend-range {
+    color: #999;
+    font-size: 10px;
+    white-space: nowrap;
+}
 
 /* ─── Browse-map inset maps (AK / HI / PR) ──────────────────────────────────── */
 .bm-inset-wrapper {

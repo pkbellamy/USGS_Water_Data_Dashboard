@@ -27,6 +27,7 @@ let currentPercentileData = null;  // null | false | 'error' | Map<"MM-DD", {P10
 let fetchController       = null;  // AbortController for in-flight requests
 let _multiMethodData      = null;  // { apiData, parameterCode, color, methods[] } when multiple measurement methods exist
 let _fromMap              = false; // true when the current site was selected from the browse map
+let _currentSiteLoc       = null;  // { lat, lon } of the most recently loaded gage, for map centering
 
 // ── Settings helpers ──────────────────────────────────────────────────────────
 
@@ -259,7 +260,13 @@ async function fetchData() {
         const primaryTs = parsedSeries[0].apiData.value.timeSeries.find(
             ts => ts.variable.variableCode[0].value === parameterCode
         );
-        if (primaryTs) displaySiteInfo(primaryTs.sourceInfo);
+        if (primaryTs) {
+            displaySiteInfo(primaryTs.sourceInfo);
+            const geo = primaryTs.sourceInfo.geoLocation?.geogLocation;
+            if (geo?.latitude && geo?.longitude) {
+                _currentSiteLoc = { lat: geo.latitude, lon: geo.longitude };
+            }
+        }
 
         // Qualifier notice
         displayQualifierNotice(currentData[0].data);
@@ -407,14 +414,14 @@ function initMainPanelEvents() {
         doSaveSettings();
         clearSavedMapState();  // explicit open always starts fresh at CONUS view
         document.getElementById('backToMapBar').style.display = 'none';
-        openBrowseMap(onBrowseMapSelect, onMapStateSelect, onViewportSites);
+        openBrowseMap(onBrowseMapSelect, onMapStateSelect, onViewportSites, _currentSiteLoc);
     });
     document.getElementById('browseMapClose').addEventListener('click', () => { closeBrowseMap(); clearViewportSiteSelect(); });
 
     // Back to Map — returns to browse map at the saved position
     document.getElementById('backToMapBtn').addEventListener('click', () => {
         document.getElementById('backToMapBar').style.display = 'none';
-        openBrowseMap(onBrowseMapSelect, onMapStateSelect, onViewportSites);
+        openBrowseMap(onBrowseMapSelect, onMapStateSelect, onViewportSites, _currentSiteLoc);
     });
 
     document.getElementById('resetZoom').addEventListener('click', () => {

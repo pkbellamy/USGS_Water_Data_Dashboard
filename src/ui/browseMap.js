@@ -1,6 +1,6 @@
 // Browse-map overlay — national US view of all active stream gages.
 // Gages load lazily as the user pans/zooms (viewport-triggered per state).
-// Clicking a marker shows a popup with live current conditions and a
+// Hovering a marker shows a popup with live current conditions and a
 // "Load Full Data" button that closes the overlay and triggers a data load.
 
 import { loadLeaflet } from './map.js';
@@ -8,8 +8,6 @@ import { escapeHtml, formatRelativeTime } from '../utils/format.js';
 import { STATE_NAMES, PARAMETERS, getParamLabel, USGS_MISSING } from '../constants.js';
 
 // ── State bounding boxes [minLat, minLon, maxLat, maxLon] ────────────────────
-// Used for viewport detection and state-dropdown zoom.
-// Supplemented with DC and PR which are not in STATE_NAMES.
 const STATE_BOUNDS = {
     AL: [30.14, -88.47, 35.01, -84.89],
     AK: [51.21, -179.15, 71.37, -129.99],
@@ -69,32 +67,69 @@ const STATE_BOUNDS = {
 const EXTRA_NAMES = { DC: 'Washington D.C.', PR: 'Puerto Rico' };
 
 // Minimum zoom level before gage loading begins.
-// Below this level the entire US (48+ states) would be in the viewport,
-// causing ~48 simultaneous API requests on every pan/zoom.
 const MIN_ZOOM_LOAD = 6;
+
+// ── Condition color scheme (matches USGS National Water Dashboard) ────────────
+// Each entry: { fill, border } CSS color strings for circleMarker styling.
+const CONDITION_COLORS = {
+    'much-above':  { fill: '#1460AA', border: '#0D3F75' },  // dark blue   > P90
+    'above':       { fill: '#00B4D8', border: '#0077A8' },  // teal        P76–P90
+    'normal':      { fill: '#00A800', border: '#007700' },  // green       P25–P75
+    'below':       { fill: '#F4A100', border: '#B87800' },  // orange      P10–P24
+    'much-below':  { fill: '#8B0000', border: '#5C0000' },  // dark red    < P10
+    'not-flowing': { fill: '#B8860B', border: '#8B6508' },  // gold        value ≤ 0
+    'not-ranked':  { fill: '#EEEEEE', border: '#888888' },  // white       no stats
+    'no-data':     { fill: '#BBBBBB', border: '#888888' },  // gray        no IV data
+};
+
+// Full labels used in popup
+const CONDITION_LABELS = {
+    'much-above':  'Much above normal for this day-of-year',
+    'above':       'Above normal for this day-of-year',
+    'normal':      'Near normal for this day-of-year',
+    'below':       'Below normal for this day-of-year',
+    'much-below':  'Much below normal for this day-of-year',
+    'not-flowing': 'Not flowing',
+    'not-ranked':  'Not ranked',
+    'no-data':     'Recent data unavailable',
+};
+
+// Short labels + percentile ranges used in the map legend
+const CONDITION_LEGEND = [
+    ['much-above',  'Much above normal',  '>P90'],
+    ['above',       'Above normal',        'P76–P90'],
+    ['normal',      'Normal',              'P25–P75'],
+    ['below',       'Below normal',        'P10–P24'],
+    ['much-below',  'Much below normal',   '<P10'],
+    ['not-flowing', 'Not flowing',         ''],
+    ['not-ranked',  'Not ranked',          ''],
+    ['no-data',     'No recent data',      ''],
+];
 
 // ── Module state ─────────────────────────────────────────────────────────────
 let _map               = null;
 let _clusterGroup      = null;
 let _loadHandler       = null;
 let _onSelect          = null;
-let _onMapStateSelect  = null;  // called when user picks a state in the in-map dropdown
-let _stateHighlight    = null;  // L.rectangle for the current sidebar-selected state
-let _insetMaps         = [];    // [{ map, clusterGroup, code, deactivate }] for AK/HI/PR
-let _insetWrapper      = null;  // wrapper div holding all three insets
-let _onViewportSites   = null;  // called with (sites, totalCount) on each moveend
-let _savedMapState     = null;  // { center, zoom } captured when closing via Load Full Data
-const _siteIndex     = new Map(); // siteCode → { name, lat, lon } for main-map gages
-const _loadedStates  = new Set(); // states whose gages are already on the map
-const _pendingStates = new Set(); // states whose fetch is in-flight
+let _onMapStateSelect  = null;
+let _stateHighlight    = null;
+let _insetMaps         = [];
+let _insetWrapper      = null;
+let _onViewportSites   = null;
+let _savedMapState     = null;
+let _hoverTimer        = null;  // setTimeout ID for closing hover popup
+let _activePopup       = null;  // currently open hover popup (shared instance)
+const _siteIndex     = new Map(); // siteCode → { name, lat, lon, condition, trend, value, unit, paramCode, dateTime, marker }
+const _loadedStates  = new Set();
+const _pendingStates = new Set();
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
-/**
- * Close the browse-map overlay and destroy the Leaflet instance.
- * @param {boolean} [saveState] — if true, capture center/zoom for Back to Map restore
- */
 export function closeBrowseMap(saveState = false) {
+    clearTimeout(_hoverTimer);
+    _hoverTimer  = null;
+    _activePopup = null;
+
     const overlay   = document.getElementById('browseMapOverlay');
     const container = document.getElementById('browseMapContainer');
     if (overlay)  overlay.hidden = true;
@@ -121,23 +156,15 @@ export function closeBrowseMap(saveState = false) {
     _pendingStates.clear();
 }
 
-/** Clear any saved map state so the next openBrowseMap() opens fresh at CONUS view. */
 export function clearSavedMapState() {
     _savedMapState = null;
 }
 
-/**
- * Zoom the browse map to a state's bounding box and highlight it with a
- * dashed rectangle.  Called by the sidebar state dropdown.
- * No-ops if the browse map is not currently open.
- * @param {string} stateCode — two-letter state/territory code
- */
 export function zoomBrowseMapToState(stateCode) {
     if (!_map || !STATE_BOUNDS[stateCode]) return;
     const [s, w, n, e] = STATE_BOUNDS[stateCode];
     _map.fitBounds([[s, w], [n, e]], { padding: [20, 20] });
 
-    // Replace any previous state highlight
     if (_stateHighlight) _map.removeLayer(_stateHighlight);
     _stateHighlight = window.L.rectangle([[s, w], [n, e]], {
         color: '#2980b9', weight: 2, fillOpacity: 0.06, dashArray: '6, 5',
@@ -145,14 +172,12 @@ export function zoomBrowseMapToState(stateCode) {
 }
 
 /**
- * Open the browse-map overlay to a national US view.
- * @param {Function} onSelect           - Called with (siteCode) when user clicks Load Full Data
- * @param {Function} [onMapStateSelect] - Called with (stateCode) when user picks a state
- *                                        from the in-map dropdown; syncs the sidebar
- * @param {Function} [onViewportSites]  - Called with (sites, totalCount) on each moveend
- *                                        when zoom ≥ MIN_ZOOM_LOAD; syncs the sidebar site list
+ * @param {Function}        onSelect
+ * @param {Function}        [onMapStateSelect]
+ * @param {Function}        [onViewportSites]
+ * @param {{ lat: number, lon: number }|null} [initialCenter]
  */
-export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewportSites = null) {
+export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewportSites = null, initialCenter = null) {
     _onSelect         = onSelect;
     _onMapStateSelect = onMapStateSelect;
     _onViewportSites  = onViewportSites;
@@ -164,7 +189,6 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
     statusEl.textContent = 'Loading map… — zoom in to a state to see stream gages';
     overlay.hidden = false;
 
-    // Clean up any previous instance
     if (_loadHandler && container) {
         container.removeEventListener('click', _loadHandler);
         _loadHandler = null;
@@ -173,18 +197,16 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
     _loadedStates.clear();
     _pendingStates.clear();
 
-    // Delegate "Load Full Data" clicks from popup content
     _loadHandler = (e) => {
         const btn = e.target.closest('[data-load-site]');
         if (btn && _onSelect) {
             const cb = _onSelect;
-            closeBrowseMap(true);  // save center/zoom for Back to Map
+            closeBrowseMap(true);
             cb(btn.dataset.loadSite);
         }
     };
     container.addEventListener('click', _loadHandler);
 
-    // Load Leaflet + markercluster
     try {
         await loadLeaflet();
     } catch (err) {
@@ -203,33 +225,27 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
     _clusterGroup = L.markerClusterGroup({ chunkedLoading: true });
     _map.addLayer(_clusterGroup);
 
-    // Restore previous position if returning via Back to Map; otherwise default to CONUS
+    // Restore previous position, or center on current gage, or show CONUS
     if (_savedMapState) {
         _map.setView(_savedMapState.center, _savedMapState.zoom);
+    } else if (initialCenter) {
+        _map.setView([initialCenter.lat, initialCenter.lon], 10);
     } else {
         _map.fitBounds([[24.5, -124.8], [49.4, -66.9]], { padding: [10, 10] });
     }
     _map.invalidateSize();
 
-    // Add search box as a floating control (top-left, inside the map)
     _addSearchControl();
-
-    // Add state-zoom dropdown as a floating control (top-right, inside the map)
     _addStateControl();
-
-    // AK/HI/PR inset maps in the bottom-left corner
+    _addLegend();
     _createInsets();
 
-    // Load gages whenever the viewport changes
     _map.on('moveend', _loadVisibleStates);
-
-    // Trigger initial load for whatever is visible at zoom 4
     _loadVisibleStates();
 }
 
 // ── Leaflet in-map controls ───────────────────────────────────────────────────
 
-/** Floating search box — top-left corner of the map. */
 function _addSearchControl() {
     const L = window.L;
     const SearchControl = L.Control.extend({
@@ -246,15 +262,14 @@ function _addSearchControl() {
 
             const input = div.querySelector('.bm-search-input');
             const btn   = div.querySelector('.bm-search-btn');
-            btn.onclick           = () => _runSearch(input, btn);
-            input.onkeydown       = (e) => { if (e.key === 'Enter') _runSearch(input, btn); };
+            btn.onclick     = () => _runSearch(input, btn);
+            input.onkeydown = (e) => { if (e.key === 'Enter') _runSearch(input, btn); };
             return div;
         },
     });
     _map.addControl(new SearchControl());
 }
 
-/** Floating state-zoom dropdown — top-right corner of the map. */
 function _addStateControl() {
     const L = window.L;
     const StateControl = L.Control.extend({
@@ -279,13 +294,33 @@ function _addStateControl() {
     _map.addControl(new StateControl());
 }
 
+/** Streamflow-condition legend — bottom-right corner. */
+function _addLegend() {
+    const L = window.L;
+    const LegendControl = L.Control.extend({
+        options: { position: 'bottomright' },
+        onAdd() {
+            const div = L.DomUtil.create('div', 'bm-legend');
+            L.DomEvent.disableClickPropagation(div);
+            L.DomEvent.disableScrollPropagation(div);
+            div.innerHTML =
+                '<div class="bm-legend-title">Streamflow Condition</div>' +
+                CONDITION_LEGEND.map(([key, label, range]) => {
+                    const { fill, border } = CONDITION_COLORS[key];
+                    return `<div class="bm-legend-row">` +
+                        `<span class="bm-legend-dot" style="background:${fill};border-color:${border}"></span>` +
+                        `<span class="bm-legend-label">${label}</span>` +
+                        (range ? `<span class="bm-legend-range">${range}</span>` : '') +
+                        `</div>`;
+                }).join('');
+            return div;
+        },
+    });
+    _map.addControl(new LegendControl());
+}
+
 // ── AK / HI / PR inset maps ───────────────────────────────────────────────────
 
-/**
- * Create three small locked Leaflet maps (Alaska, Hawaiʻi, Puerto Rico) and
- * position them as an inset row along the bottom-left of #browseMapContainer.
- * Each inset loads its state's gages independently of the main map.
- */
 function _createInsets() {
     const L = window.L;
     const container = document.getElementById('browseMapContainer');
@@ -295,59 +330,45 @@ function _createInsets() {
     container.appendChild(_insetWrapper);
 
     const defs = [
-        { code: 'AK', label: 'Alaska'      },
-        { code: 'HI', label: 'Hawaiʻi'     },
-        { code: 'PR', label: 'Puerto Rico'  },
+        { code: 'AK', label: 'Alaska'     },
+        { code: 'HI', label: 'Hawaiʻi'    },
+        { code: 'PR', label: 'Puerto Rico' },
     ];
 
     defs.forEach(({ code, label }) => {
-        // Outer container
         const insetDiv = document.createElement('div');
         insetDiv.className = 'bm-inset';
 
-        // State name label
         const labelEl = document.createElement('div');
         labelEl.className = 'bm-inset-label';
         labelEl.textContent = label;
         insetDiv.appendChild(labelEl);
 
-        // Map div — Leaflet needs an id or container reference
         const mapDiv = document.createElement('div');
         mapDiv.style.cssText = 'width:100%;height:100%;';
         insetDiv.appendChild(mapDiv);
 
         _insetWrapper.appendChild(insetDiv);
 
-        // "Load Full Data" click handler must be registered BEFORE
-        // disableClickPropagation so it fires on the inset element itself.
         insetDiv.addEventListener('click', (e) => {
             const btn = e.target.closest('[data-load-site]');
             if (btn && _onSelect) {
                 const cb = _onSelect;
-                closeBrowseMap(true);  // save center/zoom for Back to Map
+                closeBrowseMap(true);
                 cb(btn.dataset.loadSite);
             }
         });
 
-        // Stop inset interactions from reaching the main map's event handlers.
         L.DomEvent.disableClickPropagation(insetDiv);
         L.DomEvent.disableScrollPropagation(insetDiv);
 
-        // Locked Leaflet instance — no pan / zoom controls
         const iMap = L.map(mapDiv, {
-            zoomControl:      false,
-            attributionControl: false,
-            dragging:         false,
-            scrollWheelZoom:  false,
-            doubleClickZoom:  false,
-            touchZoom:        false,
-            keyboard:         false,
-            boxZoom:          false,
+            zoomControl: false, attributionControl: false,
+            dragging: false, scrollWheelZoom: false, doubleClickZoom: false,
+            touchZoom: false, keyboard: false, boxZoom: false,
         });
 
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 19,
-        }).addTo(iMap);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(iMap);
 
         const iCluster = L.markerClusterGroup({ chunkedLoading: true });
         iMap.addLayer(iCluster);
@@ -355,17 +376,21 @@ function _createInsets() {
         const [s, w, n, e] = STATE_BOUNDS[code];
         iMap.fitBounds([[s, w], [n, e]], { padding: [4, 4] });
 
-        // Flag so async fetch can detect a close() before it finishes
         let active = true;
         _insetMaps.push({ map: iMap, clusterGroup: iCluster, code, deactivate: () => { active = false; } });
 
-        // Fetch gages — reuse main-map helpers but target this inset's cluster
+        // Load sites then async color them
         _fetchSitesWithCoords(code)
             .then(sites => {
                 if (!active) return;
                 _addSitesToCluster(sites, iCluster);
+                return _fetchStateConditions(code, sites.map(s => s.code));
             })
-            .catch(() => { /* inset silently shows no gages if fetch fails */ });
+            .then(condData => {
+                if (!active || !condData) return;
+                _applyConditionColors(condData);
+            })
+            .catch(() => {});
     });
 }
 
@@ -386,7 +411,6 @@ function _populateStateSelect(sel) {
 
 // ── Viewport-triggered loading ────────────────────────────────────────────────
 
-/** Find states whose bounding box overlaps the current map viewport. */
 function _getVisibleStates() {
     if (!_map) return [];
     const b = _map.getBounds();
@@ -397,7 +421,6 @@ function _getVisibleStates() {
     });
 }
 
-/** Fetch gages for any visible states not yet loaded or in-flight. */
 async function _loadVisibleStates() {
     const statusEl = document.getElementById('browseMapStatus');
 
@@ -409,7 +432,6 @@ async function _loadVisibleStates() {
     const toLoad = _getVisibleStates()
         .filter(c => !_loadedStates.has(c) && !_pendingStates.has(c));
     if (toLoad.length === 0) {
-        // All visible states already loaded — update the sidebar list immediately.
         _notifyViewportSites();
         return;
     }
@@ -419,8 +441,7 @@ async function _loadVisibleStates() {
     if (statusEl) {
         const loaded = _loadedStates.size;
         const total  = Object.keys(STATE_BOUNDS).length;
-        statusEl.textContent =
-            `Loading gages… (${loaded}/${total} areas loaded)`;
+        statusEl.textContent = `Loading gages… (${loaded}/${total} areas loaded)`;
     }
 
     const results = await Promise.allSettled(
@@ -437,34 +458,40 @@ async function _loadVisibleStates() {
             _loadedStates.add(code);
             if (sites.length > 0) _addSitesToCluster(sites);
         } else {
-            // On failure, remove from pending so it can retry on next moveend
             toLoad.forEach(c => _pendingStates.delete(c));
         }
     });
 
     if (statusEl && _map) {
-        const total = _clusterGroup ? _clusterGroup.getLayers().length : 0;
+        const total      = _clusterGroup ? _clusterGroup.getLayers().length : 0;
         const areasLoaded = _loadedStates.size;
         const areasTotal  = Object.keys(STATE_BOUNDS).length;
         statusEl.textContent = areasLoaded < areasTotal
             ? `${total.toLocaleString()} gages loaded (${areasLoaded}/${areasTotal} areas) — pan or zoom to load more`
-            : `${total.toLocaleString()} active gages — click a marker for conditions`;
+            : `${total.toLocaleString()} active gages — hover a marker for conditions`;
     }
 
-    // Update sidebar with newly-loaded gages now in the viewport.
     _notifyViewportSites();
+
+    // Kick off async color fetch for newly-loaded states (does not block marker display)
+    results.forEach(r => {
+        if (r.status !== 'fulfilled' || r.value.sites.length === 0) return;
+        const { code, sites } = r.value;
+        _fetchStateConditions(code, sites.map(s => s.code))
+            .then(condData => _applyConditionColors(condData))
+            .catch(() => {});
+    });
 }
 
 /**
  * Filter _siteIndex to sites within the current map bounds and fire
- * _onViewportSites(sites, totalCount).  Results are sorted by name and
- * capped at 150 entries; the caller receives the full count separately.
+ * _onViewportSites(sites, totalCount). Results sorted by name, capped at 500.
  */
 function _notifyViewportSites() {
     if (!_onViewportSites || !_map) return;
     const b = _map.getBounds();
     const n = b.getNorth(), s = b.getSouth(), e = b.getEast(), w = b.getWest();
-    const CAP = 150;
+    const CAP = 500;
     const visible = [];
     for (const [code, site] of _siteIndex) {
         if (site.lat >= s && site.lat <= n && site.lon >= w && site.lon <= e) {
@@ -479,29 +506,88 @@ function _notifyViewportSites() {
 
 function _addSitesToCluster(sites, targetCluster = _clusterGroup) {
     const L = window.L;
-    // Index main-cluster sites for viewport filtering; skip inset clusters.
     const isMain = targetCluster === _clusterGroup;
+
     sites.forEach(site => {
-        if (isMain) _siteIndex.set(site.code, { name: site.name, lat: site.lat, lon: site.lon });
+        // All sites (main + inset) go into _siteIndex for condition tracking
+        if (!_siteIndex.has(site.code)) {
+            _siteIndex.set(site.code, {
+                name: site.name, lat: site.lat, lon: site.lon,
+                condition: null, trend: null, value: null,
+                unit: null, paramCode: null, dateTime: null, marker: null,
+            });
+        }
+        const entry = _siteIndex.get(site.code);
+
+        const col = CONDITION_COLORS['no-data'];
         const m = L.circleMarker([site.lat, site.lon], {
-            radius: 6, fillColor: '#2980b9', color: '#1a5276',
-            weight: 1.5, opacity: 1, fillOpacity: 0.8,
+            radius: 6, fillColor: col.fill, color: col.border,
+            weight: 1.5, opacity: 1, fillOpacity: 0.9,
         });
+        entry.marker = m;
 
-        m.bindPopup(_loadingPopupHtml(site), { minWidth: 210, maxWidth: 300 });
-
-        m.on('popupopen', async () => {
-            const popup = m.getPopup();
-            let cond = null;
-            try { cond = await _fetchCurrentConditions(site.code); } catch (_) { /* show no-data */ }
-            if (m.isPopupOpen()) {
-                popup.setContent(_conditionsPopupHtml(site, cond));
-                popup.update();
-            }
-        });
+        if (isMain) {
+            // Main map: hover to open shared popup
+            m.on('mouseover', () => {
+                clearTimeout(_hoverTimer);
+                _showSitePopup(site.code, m);
+            });
+            m.on('mouseout', () => {
+                _hoverTimer = setTimeout(_closeHoverPopup, 300);
+            });
+        } else {
+            // Inset maps: click to open popup (insets too small for reliable hover)
+            m.bindPopup(() => {
+                const e = _siteIndex.get(site.code);
+                return e?.condition != null
+                    ? _conditionsPopupHtml(site.code, e)
+                    : _loadingPopupHtml(site);
+            }, { minWidth: 210, maxWidth: 300 });
+        }
 
         targetCluster.addLayer(m);
     });
+}
+
+// ── Hover popup management ───────────────────────────────────────────────────
+
+/**
+ * Open (or update) the shared hover popup above the given marker.
+ * Uses cached condition data from _siteIndex; shows loading state if not yet available.
+ */
+function _showSitePopup(siteCode, marker) {
+    if (!_map) return;
+    const entry = _siteIndex.get(siteCode);
+    const html  = entry?.condition != null
+        ? _conditionsPopupHtml(siteCode, entry)
+        : _loadingPopupHtml({ code: siteCode, name: entry?.name ?? siteCode });
+
+    const L = window.L;
+    if (!_activePopup) {
+        _activePopup = L.popup({
+            autoClose: false, closeButton: false, closeOnClick: false,
+            minWidth: 220, maxWidth: 310,
+        });
+    }
+    _activePopup.setLatLng(marker.getLatLng()).setContent(html);
+    if (!_activePopup.isOpen()) _activePopup.openOn(_map);
+    else _activePopup.update();
+
+    // Attach hover handlers to the popup wrapper element so the popup stays
+    // open while the mouse moves from the marker to the popup content.
+    requestAnimationFrame(() => {
+        const el = _activePopup?.getElement();
+        if (!el) return;
+        el.onmouseenter = () => clearTimeout(_hoverTimer);
+        el.onmouseleave = () => {
+            _hoverTimer = setTimeout(_closeHoverPopup, 100);
+        };
+    });
+}
+
+function _closeHoverPopup() {
+    if (_activePopup && _map) _map.closePopup(_activePopup);
+    _activePopup = null;
 }
 
 // ── Popup HTML builders ───────────────────────────────────────────────────────
@@ -509,93 +595,153 @@ function _addSitesToCluster(sites, targetCluster = _clusterGroup) {
 function _loadingPopupHtml(site) {
     return `<div class="bm-popup">
         <div class="bm-popup-name">${escapeHtml(site.name)}</div>
-        <div class="bm-popup-code">${escapeHtml(site.code)}</div>
-        <div class="bm-popup-cond bm-popup-loading">Loading conditions…</div>
+        <div class="bm-popup-code">USGS ${escapeHtml(site.code)}</div>
+        <div class="bm-popup-body">
+            <div class="bm-popup-loading">Loading conditions…</div>
+        </div>
         <button class="bm-popup-load-btn" data-load-site="${escapeHtml(site.code)}">Load Full Data →</button>
     </div>`;
 }
 
-function _conditionsPopupHtml(site, cond) {
-    const condHtml = cond
-        ? `<div class="bm-popup-cond">
-               <div class="bm-popup-value">${escapeHtml(cond.value)}<span class="bm-popup-unit"> ${escapeHtml(cond.unit)}</span></div>
-               <div class="bm-popup-param">${escapeHtml(cond.paramName)}</div>
-               <div class="bm-popup-time">${escapeHtml(formatRelativeTime(new Date(cond.dateTime)))}</div>
-           </div>`
-        : `<div class="bm-popup-cond bm-popup-no-data">No recent data available</div>`;
+function _conditionsPopupHtml(siteCode, entry) {
+    const condLabel  = CONDITION_LABELS[entry.condition] ?? 'Data unavailable';
+    const trendLabel = { rising: 'Rising', steady: 'Remaining steady', falling: 'Falling' }[entry.trend];
+
+    let bodyHtml;
+    if (entry.condition === 'no-data') {
+        bodyHtml = `<div class="bm-popup-no-data">Recent data unavailable</div>`;
+    } else {
+        const valueStr = entry.value != null
+            ? `${entry.value % 1 === 0 ? entry.value : entry.value.toFixed(2)} ${escapeHtml(entry.unit ?? '')}`
+            : '—';
+        const timeStr  = entry.dateTime ? ` @ ${_formatPopupTime(entry.dateTime)}` : '';
+        const relTime  = entry.dateTime ? formatRelativeTime(new Date(entry.dateTime)) : '';
+        bodyHtml =
+            `<div class="bm-popup-param">Discharge, cubic feet per second</div>` +
+            `<div class="bm-popup-value-line">${escapeHtml(valueStr)}${escapeHtml(timeStr)}</div>` +
+            (relTime  ? `<div class="bm-popup-time">${escapeHtml(relTime)}</div>` : '') +
+            `<div class="bm-popup-condition">${escapeHtml(condLabel)}</div>` +
+            (trendLabel ? `<div class="bm-popup-trend">${escapeHtml(trendLabel)}</div>` : '');
+    }
 
     return `<div class="bm-popup">
-        <div class="bm-popup-name">${escapeHtml(site.name)}</div>
-        <div class="bm-popup-code">${escapeHtml(site.code)}</div>
-        ${condHtml}
-        <button class="bm-popup-load-btn" data-load-site="${escapeHtml(site.code)}">Load Full Data →</button>
+        <div class="bm-popup-name">${escapeHtml(entry.name)}</div>
+        <div class="bm-popup-code">USGS ${escapeHtml(siteCode)}</div>
+        <div class="bm-popup-body">${bodyHtml}</div>
+        <button class="bm-popup-load-btn" data-load-site="${escapeHtml(siteCode)}">Load Full Data →</button>
     </div>`;
 }
 
 // ── Data fetchers ─────────────────────────────────────────────────────────────
 
-async function _fetchCurrentConditions(siteCode) {
-    const url = `https://waterservices.usgs.gov/nwis/iv/?format=json` +
-        `&sites=${encodeURIComponent(siteCode)}&period=PT2H&siteStatus=all`;
-    const resp = await fetch(url);
-    if (!resp.ok) return null;
-    const data = await resp.json();
+/**
+ * Batch-fetch current discharge conditions + today's daily percentile stats
+ * for all sites in a state. Returns a Map<siteCode, conditionData>.
+ * Both fetches are fire-and-forget tolerant — errors produce 'no-data' entries.
+ */
+async function _fetchStateConditions(state, siteCodes) {
+    const today      = new Date().toISOString().slice(0, 10);
+    const ivBySite   = new Map();  // siteCode → { value, unit, dateTime, trend }
+    const statsBySite = new Map(); // siteCode → { P10, P25, P75, P90 }
 
-    const timeSeries = data.value?.timeSeries;
-    if (!timeSeries?.length) return null;
-
-    const priority = ['00060', '00065', '00010', '00045', '00400', '00095'];
-    let ts = null;
-    for (const code of priority) {
-        ts = timeSeries.find(t => t.variable.variableCode[0].value === code);
-        if (ts) break;
-    }
-    if (!ts) ts = timeSeries[0];
-
-    const values = ts.values[0]?.value ?? [];
-    const latest = [...values].reverse()
-        .find(v => v.value !== null && parseFloat(v.value) !== USGS_MISSING);
-    if (!latest) return null;
-
-    const paramCode = ts.variable.variableCode[0].value;
-    const paramName = PARAMETERS[paramCode]
-        ? getParamLabel(paramCode)
-        : ts.variable.variableName.split(',')[0].trim();
-
-    return { paramName, value: latest.value, unit: ts.variable.unit.unitCode, dateTime: latest.dateTime };
-}
-
-async function _runSearch(input, btn) {
-    if (btn.disabled) return;  // search already in progress
-    const statusEl = document.getElementById('browseMapStatus');
-    const query    = input.value.trim();
-    if (!query || !_map) return;
-
-    btn.disabled    = true;
-    btn.textContent = 'Searching…';
-    if (statusEl) statusEl.textContent = `Searching for "${query}"…`;
-
+    // 1. Current IV values for entire state (discharge, last 2 hours)
     try {
-        const result = await _geocode(query);
-        const [s, n, w, e] = result.boundingbox.map(parseFloat);
-        _map.fitBounds([[s, w], [n, e]], { maxZoom: 12, padding: [16, 16] });
-        if (statusEl) statusEl.textContent = `Showing: ${result.display_name}`;
-    } catch (err) {
-        if (statusEl) statusEl.textContent = `Search: ${err.message}`;
-    } finally {
-        btn.disabled    = false;
-        btn.textContent = 'Search';
+        const url = `https://waterservices.usgs.gov/nwis/iv/?format=json` +
+            `&stateCd=${encodeURIComponent(state)}&hasDataTypeCd=iv&siteStatus=active` +
+            `&siteTypeCd=ST,ST-CA,ST-DCH,ST-TS&period=PT2H&parameterCd=00060`;
+        const resp = await fetch(url);
+        if (resp.ok) {
+            const data = await resp.json();
+            for (const ts of (data.value?.timeSeries ?? [])) {
+                const code = ts.sourceInfo.siteCode[0].value;
+                const vals = ts.values[0]?.value ?? [];
+                const good = [...vals].reverse()
+                    .filter(v => v.value !== null && parseFloat(v.value) !== USGS_MISSING);
+                if (!good.length) continue;
+                const latestVal = parseFloat(good[0].value);
+                let trend = 'steady';
+                if (good.length >= 2) {
+                    const delta  = latestVal - parseFloat(good[1].value);
+                    const thresh = Math.max(Math.abs(latestVal) * 0.02, 0.05);
+                    if (delta > thresh)       trend = 'rising';
+                    else if (delta < -thresh) trend = 'falling';
+                }
+                ivBySite.set(code, {
+                    value: latestVal, unit: ts.variable.unit.unitCode,
+                    paramCode: '00060', dateTime: good[0].dateTime, trend,
+                });
+            }
+        }
+    } catch (_) { /* markers stay no-data */ }
+
+    // 2. Today's daily percentile stats for entire state
+    try {
+        const url = `https://waterservices.usgs.gov/nwis/stat/?format=rdb` +
+            `&stateCd=${encodeURIComponent(state)}&statReportType=daily` +
+            `&statType=P10,P25,P75,P90&parameterCd=00060` +
+            `&beginDt=${today}&endDt=${today}`;
+        const resp = await fetch(url);
+        if (resp.ok) {
+            const text  = await resp.text();
+            const lines = text.split('\n').filter(l => !l.startsWith('#') && l.trim());
+            if (lines.length >= 3) {
+                const h   = lines[0].split('\t');
+                const si  = h.indexOf('site_no'),  p10i = h.indexOf('p10_va'),
+                      p25i = h.indexOf('p25_va'), p75i = h.indexOf('p75_va'),
+                      p90i = h.indexOf('p90_va');
+                if (si !== -1 && p10i !== -1) {
+                    for (const line of lines.slice(2)) {
+                        const c    = line.split('\t');
+                        const code = c[si]?.trim();
+                        if (!code) continue;
+                        const p10 = parseFloat(c[p10i]), p25 = parseFloat(c[p25i]),
+                              p75 = parseFloat(c[p75i]), p90 = parseFloat(c[p90i]);
+                        if (!isNaN(p10) && !isNaN(p25) && !isNaN(p75) && !isNaN(p90))
+                            statsBySite.set(code, { P10: p10, P25: p25, P75: p75, P90: p90 });
+                    }
+                }
+            }
+        }
+    } catch (_) { /* conditions degrade to not-ranked */ }
+
+    // 3. Merge IV + stats → condition classification
+    const out = new Map();
+    for (const code of siteCodes) {
+        const iv    = ivBySite.get(code);
+        const stats = statsBySite.get(code);
+        if (!iv) { out.set(code, { condition: 'no-data' }); continue; }
+
+        let condition;
+        if (iv.value <= 0)            condition = 'not-flowing';
+        else if (!stats)              condition = 'not-ranked';
+        else if (iv.value > stats.P90) condition = 'much-above';
+        else if (iv.value > stats.P75) condition = 'above';
+        else if (iv.value >= stats.P25) condition = 'normal';
+        else if (iv.value >= stats.P10) condition = 'below';
+        else                           condition = 'much-below';
+
+        out.set(code, {
+            condition, trend: iv.trend, value: iv.value,
+            unit: iv.unit, paramCode: iv.paramCode, dateTime: iv.dateTime,
+        });
     }
+    return out;
 }
 
-async function _geocode(query) {
-    const url = 'https://nominatim.openstreetmap.org/search?' +
-        `format=json&limit=1&countrycodes=us&q=${encodeURIComponent(query)}`;
-    const resp = await fetch(url, { headers: { 'Accept': 'application/json' } });
-    if (!resp.ok) throw new Error(`Geocoder error (HTTP ${resp.status})`);
-    const results = await resp.json();
-    if (!results.length) throw new Error(`No results found for "${query}"`);
-    return results[0];
+/**
+ * Write condition data from _fetchStateConditions into _siteIndex and
+ * update each marker's fill/border color in place.
+ */
+function _applyConditionColors(condData) {
+    for (const [code, data] of condData) {
+        const entry = _siteIndex.get(code);
+        if (!entry) continue;
+        Object.assign(entry, data);
+        if (entry.marker) {
+            const col = CONDITION_COLORS[data.condition] ?? CONDITION_COLORS['no-data'];
+            entry.marker.setStyle({ fillColor: col.fill, color: col.border });
+        }
+    }
 }
 
 async function _fetchSitesWithCoords(state) {
@@ -628,4 +774,59 @@ async function _fetchSitesWithCoords(state) {
             };
         })
         .filter(s => s.code && s.name && !isNaN(s.lat) && !isNaN(s.lon));
+}
+
+// ── Utility helpers ───────────────────────────────────────────────────────────
+
+/**
+ * Format an ISO 8601 datetime string (as returned by USGS IV API) to
+ * "HH:MM TZ" for display in the popup.
+ * e.g. "2026-03-26T21:45:00.000-04:00"  →  "21:45 EDT"
+ */
+function _formatPopupTime(isoStr) {
+    const timePart   = isoStr.match(/T(\d{2}):(\d{2})/);
+    const offsetPart = isoStr.match(/([+-]\d{2}:\d{2})$/);
+    if (!timePart) return isoStr;
+
+    const TZ_MAP = {
+        '-04:00': 'EDT', '-05:00': 'EST',
+        '-06:00': 'CST', '-07:00': 'MST',
+        '-08:00': 'PST', '-09:00': 'AKST', '-10:00': 'HST',
+        '+00:00': 'UTC',
+    };
+    const tz = offsetPart ? (TZ_MAP[offsetPart[1]] ?? offsetPart[1]) : '';
+    return `${timePart[1]}:${timePart[2]}${tz ? ' ' + tz : ''}`;
+}
+
+async function _runSearch(input, btn) {
+    if (btn.disabled) return;
+    const statusEl = document.getElementById('browseMapStatus');
+    const query    = input.value.trim();
+    if (!query || !_map) return;
+
+    btn.disabled    = true;
+    btn.textContent = 'Searching…';
+    if (statusEl) statusEl.textContent = `Searching for "${query}"…`;
+
+    try {
+        const result = await _geocode(query);
+        const [s, n, w, e] = result.boundingbox.map(parseFloat);
+        _map.fitBounds([[s, w], [n, e]], { maxZoom: 12, padding: [16, 16] });
+        if (statusEl) statusEl.textContent = `Showing: ${result.display_name}`;
+    } catch (err) {
+        if (statusEl) statusEl.textContent = `Search: ${err.message}`;
+    } finally {
+        btn.disabled    = false;
+        btn.textContent = 'Search';
+    }
+}
+
+async function _geocode(query) {
+    const url = 'https://nominatim.openstreetmap.org/search?' +
+        `format=json&limit=1&countrycodes=us&q=${encodeURIComponent(query)}`;
+    const resp = await fetch(url, { headers: { 'Accept': 'application/json' } });
+    if (!resp.ok) throw new Error(`Geocoder error (HTTP ${resp.status})`);
+    const results = await resp.json();
+    if (!results.length) throw new Error(`No results found for "${query}"`);
+    return results[0];
 }
