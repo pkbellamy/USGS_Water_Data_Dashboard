@@ -159,6 +159,10 @@ export function closeBrowseMap(saveState = false) {
     _insetWrapper = null;
     if (_map) {
         if (saveState) _savedMapState = { center: _map.getCenter(), zoom: _map.getZoom() };
+        try {
+            const s = { center: _map.getCenter(), zoom: _map.getZoom() };
+            localStorage.setItem('usgs_map_state', JSON.stringify(s));
+        } catch (_) { /* storage unavailable — ignore */ }
         _map.remove();
         _map = null;
     }
@@ -181,6 +185,7 @@ export function closeBrowseMap(saveState = false) {
 
 export function clearSavedMapState() {
     _savedMapState = null;
+    try { localStorage.removeItem('usgs_map_state'); } catch (_) { /* ignore */ }
 }
 
 export function zoomBrowseMapToState(stateCode) {
@@ -252,8 +257,16 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
     _addStateGeoLayer();          // state boundary polygons — added then sent to back
 
     // Restore previous position, or center on current gage, or show CONUS
+    let _lsMapState = null;
+    try {
+        const raw = localStorage.getItem('usgs_map_state');
+        if (raw) _lsMapState = JSON.parse(raw);
+    } catch (_) { /* corrupt entry — ignore */ }
+
     if (_savedMapState) {
         _map.setView(_savedMapState.center, _savedMapState.zoom);
+    } else if (_lsMapState?.center && _lsMapState?.zoom) {
+        _map.setView(_lsMapState.center, _lsMapState.zoom);
     } else if (initialCenter) {
         _map.setView([initialCenter.lat, initialCenter.lon], 10);
     } else {

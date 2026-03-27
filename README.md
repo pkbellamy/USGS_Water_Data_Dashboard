@@ -2,7 +2,7 @@
 
 A browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Services API](https://waterservices.usgs.gov/).
 
-**Current version:** 0.33 (2026-03-27)
+**Current version:** 0.34 (2026-03-27)
 
 ---
 
@@ -123,7 +123,8 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
   - Selecting a state in the sidebar State dropdown zooms the browse map to that state, loads its gages, and applies the state filter
   - Selecting a state from the in-map dropdown also populates the sidebar State and Gage dropdowns and applies the state filter
   - Panning or zooming the map auto-updates the sidebar Gage dropdown to show gages visible in the current viewport (up to 500, with count header and "zoom in to narrow" notice when capped); viewport mode is suppressed while a state filter is active
-- **← Back to Map:** appears in the sidebar after navigating to a chart via the browse map; returns to the map at the same center and zoom; persists across page reloads
+- **← Back to Map:** appears in the sidebar after navigating to a chart via the browse map; returns to the map at the same center and zoom
+- **Map position persists across reloads:** the last center and zoom level are saved to `localStorage` (`usgs_map_state`) when the map closes; restored automatically on the next open even after a page reload or browser restart
 - **Browse Map / Back to Map center on selected gage:** when a gage was loaded via the State → Gage dropdowns, opening the map centers on that gage's location (zoom 10) rather than the default CONUS view
 
 ### Site Selection
@@ -224,6 +225,13 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 ---
 
 ## Changelog
+
+### 0.34 — 2026-03-27 — Browse map: persist map position across reloads
+
+- Added: Browse map center and zoom are now saved to `localStorage` (`usgs_map_state`) whenever the map closes; restored on next open even after a page reload or browser restart
+- Priority order on open: within-session `_savedMapState` → localStorage → gage `initialCenter` → CONUS fitBounds
+- `clearSavedMapState()` now also removes the localStorage entry (called when the user manually edits the site number)
+- All localStorage access wrapped in `try/catch` — storage unavailable or corrupt entry falls through silently
 
 ### 0.33 — 2026-03-27 — Browse map: state marker filter
 
