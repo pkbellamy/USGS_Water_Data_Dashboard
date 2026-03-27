@@ -69,6 +69,10 @@ const EXTRA_NAMES = { DC: 'Washington D.C.', PR: 'Puerto Rico' };
 // Minimum zoom level before gage loading begins.
 const MIN_ZOOM_LOAD = 6;
 
+// Inset maps (AK/HI/PR) are visible only at national scale — hidden once the
+// user zooms in to state/regional level where gages start loading.
+const INSET_MAX_ZOOM = 5;  // = MIN_ZOOM_LOAD - 1
+
 // ── Condition color scheme (matches USGS National Water Dashboard) ────────────
 // Each entry: { fill, border } CSS color strings for circleMarker styling.
 const CONDITION_COLORS = {
@@ -240,7 +244,10 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
     _addLegend();
     _createInsets();
 
+    _updateInsetsVisibility();
+
     _map.on('moveend', _loadVisibleStates);
+    _map.on('zoomend', _updateInsetsVisibility);
     _loadVisibleStates();
 }
 
@@ -317,6 +324,11 @@ function _addLegend() {
         },
     });
     _map.addControl(new LegendControl());
+}
+
+function _updateInsetsVisibility() {
+    if (!_insetWrapper || !_map) return;
+    _insetWrapper.classList.toggle('bm-insets-hidden', _map.getZoom() > INSET_MAX_ZOOM);
 }
 
 // ── AK / HI / PR inset maps ───────────────────────────────────────────────────

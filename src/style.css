@@ -1244,6 +1244,11 @@ html, body {
     gap: 6px;
     z-index: 800;
     pointer-events: none;  /* let children opt back in */
+    transition: opacity 0.25s, visibility 0.25s;
+}
+.bm-inset-wrapper.bm-insets-hidden {
+    opacity: 0;
+    visibility: hidden;    /* cascades to children, blocking all pointer events */
 }
 
 .bm-inset {
