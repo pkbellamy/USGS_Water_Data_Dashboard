@@ -6,6 +6,7 @@
 import { loadLeaflet } from './map.js';
 import { escapeHtml, formatRelativeTime } from '../utils/format.js';
 import { STATE_NAMES, getParamLabel, USGS_MISSING } from '../constants.js';
+import { fetchSitesForState } from '../api/usgs.js';
 import { parseRdbRows } from '../utils/parse.js';
 import { classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
 
@@ -1106,29 +1107,8 @@ function _applyConditionColors(condData) {
 }
 
 async function _fetchSitesWithCoords(state) {
-    const url = `https://waterservices.usgs.gov/nwis/site/?format=rdb` +
-        `&stateCd=${encodeURIComponent(state)}&hasDataTypeCd=iv&siteStatus=active` +
-        `&siteTypeCd=ST,ST-CA,ST-DCH,ST-TS`;
-    const resp = await fetch(url);
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-
-    const rdb = parseRdbRows(await resp.text());
-    if (!rdb) return [];
-
-    const { headers, rows } = rdb;
-    const siteNoIdx = headers.indexOf('site_no');
-    const nameIdx   = headers.indexOf('station_nm');
-    const latIdx    = headers.indexOf('dec_lat_va');
-    const lonIdx    = headers.indexOf('dec_long_va');
-    if (siteNoIdx === -1 || nameIdx === -1 || latIdx === -1 || lonIdx === -1) return [];
-
-    return rows.map(cols => ({
-        code: cols[siteNoIdx]?.trim(),
-        name: cols[nameIdx]?.trim(),
-        lat:  parseFloat(cols[latIdx]),
-        lon:  parseFloat(cols[lonIdx]),
-    }))
-        .filter(s => s.code && s.name && !isNaN(s.lat) && !isNaN(s.lon));
+    const sites = await fetchSitesForState(state);
+    return sites.filter(s => !isNaN(s.lat) && !isNaN(s.lon));
 }
 
 // ── Utility helpers ───────────────────────────────────────────────────────────

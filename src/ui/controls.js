@@ -1,7 +1,6 @@
 import { STATE_NAMES, PARAMETERS, getParamLabel } from '../constants.js';
 import { escapeHtml } from '../utils/format.js';
-import { parseRdbRows } from '../utils/parse.js';
-import { fetchAvailableParameters } from '../api/usgs.js';
+import { fetchAvailableParameters, fetchSitesForState } from '../api/usgs.js';
 import { showError } from './stats.js';
 import { addComparisonSeriesRow, refreshAddSeriesBtn } from './series.js';
 
@@ -138,26 +137,7 @@ export async function loadSitesForState() {
         .querySelector('.error')?.remove();
 
     try {
-        const url = `https://waterservices.usgs.gov/nwis/site/?format=rdb&stateCd=${state}&hasDataTypeCd=iv&siteStatus=active&siteTypeCd=ST,ST-CA,ST-DCH,ST-TS`;
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-
-        const text = await response.text();
-        const rdb  = parseRdbRows(text);
-        if (!rdb) throw new Error('No sites found for this state.');
-
-        const { headers, rows } = rdb;
-        const siteNoIdx    = headers.indexOf('site_no');
-        const stationNmIdx = headers.indexOf('station_nm');
-        if (siteNoIdx === -1 || stationNmIdx === -1)
-            throw new Error('Unexpected response format from USGS site service.');
-
-        const sites = rows
-            .map(cols => ({ code: cols[siteNoIdx]?.trim(), name: cols[stationNmIdx]?.trim() }))
-            .filter(s => s.code && s.name)
-            .sort((a, b) => a.name.localeCompare(b.name));
-
-        if (sites.length === 0) throw new Error('No sites found for this state.');
+        const sites = await fetchSitesForState(state);
 
         siteSelect.innerHTML = '<option value="">Choose a gage…</option>';
         sites.forEach(site => {
