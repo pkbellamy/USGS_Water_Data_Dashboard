@@ -7,7 +7,7 @@ import { escapeHtml } from './utils/format.js';
 import { renderChart, zoomIn, zoomOut } from './ui/chart.js';
 import {
     showError, showErrorHtml, displayStatistics, displaySiteInfo,
-    displayQualifierNotice, displayAdditionalParameters,
+    displayQualifierNotice, displayAdditionalParameters, initSiteInfoEvents,
 } from './ui/stats.js';
 import { openBrowseMap, closeBrowseMap, zoomBrowseMapToState, clearSavedMapState } from './ui/browseMap.js';
 import {
@@ -26,6 +26,7 @@ let currentPercentileData = null;  // null | false | 'error' | Map<"MM-DD", {P10
 let fetchController       = null;  // AbortController for in-flight requests
 let _multiMethodData      = null;  // { apiData, parameterCode, color, methods[] } when multiple measurement methods exist
 let _fromMap              = false; // true when the current site was selected from the browse map
+function _setFromMap(val) { _fromMap = val; }
 let _currentSiteLoc       = null;  // { lat, lon } of the most recently loaded gage, for map centering
 
 // ── Settings helpers ──────────────────────────────────────────────────────────
@@ -49,6 +50,14 @@ function buildExportFilename(ext) {
     const end   = s0.data[s0.data.length - 1].date.toISOString().slice(0, 10);
     const sfx   = currentData.length > 1 ? '_comparison' : '';
     return `usgs_${s0.siteCode}_${s0.parameterCode}_${start}_${end}${sfx}.${ext}`;
+}
+
+/** Read the current display-option checkbox states for passing to renderChart. */
+function _chartOpts() {
+    return {
+        showBands: document.getElementById('showBands').checked,
+        showStats: document.getElementById('showStats').checked,
+    };
 }
 
 function triggerDownload(content, filename, mimeType) {
@@ -122,7 +131,7 @@ function _renderMethodNotice() {
             try {
                 const parsed = parseSeriesFromResponse(apiData, parameterCode, color, idx);
                 currentData[0] = parsed;
-                renderChart(currentData, currentPercentileData);
+                renderChart(currentData, currentPercentileData, _chartOpts());
                 if (document.getElementById('showStats').checked) {
                     displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
                 }
@@ -136,14 +145,21 @@ function _renderMethodNotice() {
 
 // ── Main data fetch orchestrator ──────────────────────────────────────────────
 
+/** Read the current form inputs as a plain object. */
+function _getFormState() {
+    return {
+        siteNumber:    (document.getElementById('siteNumber').value.trim()
+                     || document.getElementById('siteSelect').value),
+        parameterCode: document.getElementById('parameterSelect').value,
+        startDate:     document.getElementById('startDate').value,
+        endDate:       document.getElementById('endDate').value,
+    };
+}
+
 async function fetchData() {
     pruneEmptySeriesRows();
 
-    const siteNumber    = document.getElementById('siteNumber').value.trim()
-                       || document.getElementById('siteSelect').value;
-    const parameterCode = document.getElementById('parameterSelect').value;
-    const startDate     = document.getElementById('startDate').value;
-    const endDate       = document.getElementById('endDate').value;
+    const { siteNumber, parameterCode, startDate, endDate } = _getFormState();
 
     if (!siteNumber)   { showError('Please select a stream gage or enter a site number.'); return; }
     if (!parameterCode){ showError('Please select a parameter.'); return; }
@@ -278,7 +294,7 @@ async function fetchData() {
         }
 
         // Chart
-        renderChart(currentData, currentPercentileData);
+        renderChart(currentData, currentPercentileData, _chartOpts());
 
         // Additional parameters (single-series only)
         if (!isMulti) {
@@ -308,7 +324,7 @@ async function fetchData() {
                 if (document.getElementById('showStats').checked) {
                     displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
                 }
-                if (stats) renderChart(currentData, currentPercentileData);
+                if (stats) renderChart(currentData, currentPercentileData, _chartOpts());
             });
         }
 
@@ -395,7 +411,7 @@ async function onBrowseMapSelect(siteCode) {
     document.getElementById('stateSelect').value  = '';
     document.getElementById('siteSelect').value   = '';
     document.getElementById('siteSelect').disabled = true;
-    _fromMap = true;
+    _setFromMap(true);
     doSaveSettings();
     await detectAvailableParameters(siteCode);
     fetchData();
@@ -409,7 +425,7 @@ function initMainPanelEvents() {
 
     // Browse map
     document.getElementById('browseMapBtn').addEventListener('click', () => {
-        _fromMap = false;
+        _setFromMap(false);
         doSaveSettings();
         clearSavedMapState();  // explicit open always starts fresh at CONUS view
         document.getElementById('backToMapBar').style.display = 'none';
@@ -424,7 +440,7 @@ function initMainPanelEvents() {
     });
 
     document.getElementById('resetZoom').addEventListener('click', () => {
-        if (currentData) renderChart(currentData, currentPercentileData);
+        if (currentData) renderChart(currentData, currentPercentileData, _chartOpts());
     });
 
     document.getElementById('zoomIn').addEventListener('click', zoomIn);
@@ -442,12 +458,12 @@ function initMainPanelEvents() {
             document.getElementById('statsPanel').style.display = 'none';
             document.getElementById('legend').style.display = 'none';
         }
-        renderChart(currentData, currentPercentileData);
+        renderChart(currentData, currentPercentileData, _chartOpts());
     });
 
     document.getElementById('showBands').addEventListener('change', () => {
         if (!currentData) return;
-        renderChart(currentData, currentPercentileData);
+        renderChart(currentData, currentPercentileData, _chartOpts());
         if (currentData.length === 1 && document.getElementById('showStats').checked) {
             displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
         }
@@ -467,7 +483,7 @@ async function init() {
         onSaveSettings:   doSaveSettings,
         onStateSelect:    (state) => zoomBrowseMapToState(state),
         onSiteNumberEdit: () => {
-            _fromMap = false;
+            _setFromMap(false);
             document.getElementById('backToMapBar').style.display = 'none';
             // onSaveSettings() is called by controls.js immediately after this callback
         },
@@ -475,6 +491,7 @@ async function init() {
 
     // Wire main panel controls
     initMainPanelEvents();
+    initSiteInfoEvents();
 
     // Restore saved settings
     const saved = loadSettings();
@@ -503,7 +520,7 @@ async function init() {
         }
 
         if (saved.fromMap === true) {
-            _fromMap = true;
+            _setFromMap(true);
             document.getElementById('backToMapBar').style.display = 'block';
         }
     }

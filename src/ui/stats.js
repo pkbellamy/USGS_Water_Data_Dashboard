@@ -16,12 +16,15 @@ export function showErrorHtml(htmlString) {
 }
 
 /**
- * Render the statistics panel for a single series.
- * @param {Array}       data                 — series data points [{date, value}]
- * @param {string}      paramCode            — USGS parameter code
- * @param {*}           currentPercentileData — null | false | 'error' | Map<"MM-DD", {P10..P90}>
+ * Compute summary statistics for a single data series.
+ * Pure function — no DOM access.
+ * @param {Array<{date: Date, value: number}>} data
+ * @param {string} paramCode
+ * @param {PercentileData} pctData
+ * @returns {{ mean: number, min: number, max: number, median: number,
+ *             unit: string, trend: object, relTime: string, conditionKey: string|null }}
  */
-export function displayStatistics(data, paramCode, currentPercentileData) {
+export function computeSeriesStats(data, paramCode, pctData) {
     const values = data.map(d => d.value);
     const n      = values.length;
     const mean   = values.reduce((a, b) => a + b, 0) / n;
@@ -37,6 +40,25 @@ export function displayStatistics(data, paramCode, currentPercentileData) {
     const lastPoint = data[data.length - 1];
     const relTime   = lastPoint ? formatRelativeTime(lastPoint.date) : '—';
 
+    let conditionKey = null;
+    if (pctData && pctData !== 'error' && pctData !== false && lastPoint) {
+        const pct = pctData.get(toMonthDay(lastPoint.date));
+        conditionKey = classifyCondition(lastPoint.value, pct);
+    }
+
+    return { mean, min, max, median, unit, trend, relTime, conditionKey };
+}
+
+/**
+ * Render the statistics panel for a single series.
+ * @param {Array}       data                 — series data points [{date, value}]
+ * @param {string}      paramCode            — USGS parameter code
+ * @param {PercentileData} currentPercentileData
+ */
+export function displayStatistics(data, paramCode, currentPercentileData) {
+    const { mean, min, max, median, unit, trend, relTime, conditionKey }
+        = computeSeriesStats(data, paramCode, currentPercentileData);
+
     let conditionHTML = '';
     if (currentPercentileData === 'error') {
         conditionHTML = `
@@ -50,17 +72,13 @@ export function displayStatistics(data, paramCode, currentPercentileData) {
                 <div class="stat-label">Condition</div>
                 <div class="stat-value" style="font-size:0.7em;color:#999;">No historical<br>data available</div>
             </div>`;
-    } else if (currentPercentileData && lastPoint) {
-        const pct = currentPercentileData.get(toMonthDay(lastPoint.date));
-        const key = classifyCondition(lastPoint.value, pct);
-        if (key) {
-            const { label, css } = CONDITION_DISPLAY[key];
-            conditionHTML = `
-                <div class="stat-box">
-                    <div class="stat-label">Condition</div>
-                    <div class="stat-value stat-condition ${css}">${label}</div>
-                </div>`;
-        }
+    } else if (conditionKey) {
+        const { label, css } = CONDITION_DISPLAY[conditionKey];
+        conditionHTML = `
+            <div class="stat-box">
+                <div class="stat-label">Condition</div>
+                <div class="stat-value stat-condition ${css}">${label}</div>
+            </div>`;
     }
 
     const html = `
@@ -105,10 +123,9 @@ export function displayStatistics(data, paramCode, currentPercentileData) {
  * @param {string}  paramCode
  * @param {*}       currentPercentileData
  */
-export function updateLegend(mean, min, max, paramCode, currentPercentileData) {
+export function updateLegend(mean, min, max, paramCode, currentPercentileData, showBands = false) {
     const legend   = document.getElementById('legend');
     const unit     = getParamUnit(paramCode);
-    const showBands = document.getElementById('showBands').checked;
 
     const pctLegend = (currentPercentileData && currentPercentileData !== 'error' && showBands) ? `
         <div class="legend-item">
@@ -185,12 +202,6 @@ export function displaySiteInfo(siteInfo) {
             <div id="miniMapContainer"></div>
         </div>`);
 
-    document.getElementById('miniMapToggle').addEventListener('click', () => {
-        const btn = document.getElementById('miniMapToggle');
-        openMiniMap(parseFloat(btn.dataset.lat), parseFloat(btn.dataset.lon));
-    });
-    document.getElementById('miniMapClose').addEventListener('click', closeMiniMap);
-
     panel.style.display = 'block';
 }
 
@@ -213,6 +224,20 @@ export function displayQualifierNotice(chartData) {
     } else {
         notice.style.display = 'none';
     }
+}
+
+/**
+ * Wire mini-map button events via event delegation on the stable #siteInfo container.
+ * Call once from main.js::init(). Does not need to be called on each site load.
+ */
+export function initSiteInfoEvents() {
+    document.getElementById('siteInfo').addEventListener('click', e => {
+        if (e.target.id === 'miniMapToggle') {
+            openMiniMap(parseFloat(e.target.dataset.lat), parseFloat(e.target.dataset.lon));
+        } else if (e.target.id === 'miniMapClose') {
+            closeMiniMap();
+        }
+    });
 }
 
 /**

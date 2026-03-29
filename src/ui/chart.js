@@ -31,7 +31,7 @@ export function zoomOut() {
  * @param {Array} seriesArray         — array of {data, parameterCode, siteName, siteCode, tzLabel, color}
  * @param {*}     currentPercentileData — null | false | 'error' | Map<"MM-DD", {P10,P25,P75,P90}>
  */
-export function renderChart(seriesArray, currentPercentileData) {
+export function renderChart(seriesArray, currentPercentileData, { showBands = false, showStats = false } = {}) {
     const isMulti = seriesArray.length > 1;
 
     const container = document.getElementById('chart');
@@ -127,7 +127,6 @@ export function renderChart(seriesArray, currentPercentileData) {
         .call(d3.axisLeft(y).tickSize(-width).tickFormat(''));
 
     // ── Percentile bands ──────────────────────────────────────────────────────
-    const showBands = document.getElementById('showBands').checked;
     if (pctBandData?.length && showBands) {
         const bandArea = d3.area().x(d => x(d.date)).curve(d3.curveMonotoneX);
         // Outer bands: P10–P25 and P75–P90
@@ -174,7 +173,6 @@ export function renderChart(seriesArray, currentPercentileData) {
     });
 
     // ── Statistical reference lines (single-series, showStats checked) ────────
-    const showStats = document.getElementById('showStats').checked;
     if (!isMulti && showStats) {
         const vals   = seriesArray[0].data.map(d => d.value);
         const mean   = d3.mean(vals);
@@ -188,7 +186,7 @@ export function renderChart(seriesArray, currentPercentileData) {
                 .attr('stroke', color);
         });
 
-        updateLegend(mean, minVal, maxVal, seriesArray[0].parameterCode, currentPercentileData);
+        updateLegend(mean, minVal, maxVal, seriesArray[0].parameterCode, currentPercentileData, showBands);
     }
 
     // ── Multi-series legend ───────────────────────────────────────────────────
