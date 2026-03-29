@@ -3,10 +3,16 @@ import { calculateTrend } from '../utils/stats.js';
 import { escapeHtml, formatRelativeTime } from '../utils/format.js';
 import { openMiniMap, closeMiniMap, resetMap } from './map.js';
 
-/** Render an error message into the chart container. */
+/** Render a plain-text error message into the chart container (HTML-escapes the text). */
 export function showError(message) {
     const chart = document.getElementById('chart');
-    if (chart) chart.innerHTML = `<div class="error">${message}</div>`;
+    if (chart) chart.innerHTML = `<div class="error">${escapeHtml(String(message))}</div>`;
+}
+
+/** Render a pre-built HTML error string into the chart container. Caller must escape dynamic content. */
+export function showErrorHtml(htmlString) {
+    const chart = document.getElementById('chart');
+    if (chart) chart.innerHTML = `<div class="error">${htmlString}</div>`;
 }
 
 /**
@@ -230,7 +236,7 @@ export function displayAdditionalParameters(apiData, primaryParamCode) {
         const latest     = values[values.length - 1];
         const latestVal  = latest ? parseFloat(latest.value) : NaN;
 
-        if (!isNaN(latestVal) && latestVal !== -999999) {
+        if (!isNaN(latestVal) && latestVal !== USGS_MISSING) {
             params[code] = {
                 name:  ts.variable.variableName,
                 value: latestVal.toFixed(2),

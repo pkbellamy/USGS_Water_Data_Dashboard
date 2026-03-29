@@ -13,7 +13,7 @@ export function clearComparisonSeries() { comparisonSeries = []; }
 
 /** Build <option> elements for the parameter select in a comparison row. */
 function buildParamOptions(selectedCode) {
-    const priority = ['00060', '00065', '00010', '00045', '00400', '00095', '00300', '63160', '72019', '00020'];
+    const priority = Object.keys(PARAMETERS);
     return priority
         .filter(code => PARAMETERS[code])
         .map(code => {
@@ -75,11 +75,11 @@ export function addComparisonSeriesRow(siteNumber, paramCode, onSaveSettings) {
         <button type="button" class="remove-series-btn" title="Remove series">&times;</button>`;
 
     row.querySelector('.series-site-input').addEventListener('input', e => {
-        comparisonSeries[parseInt(row.dataset.seriesIdx)].siteNumber = e.target.value;
+        comparisonSeries[parseInt(row.dataset.seriesIdx, 10)].siteNumber = e.target.value;
         onSaveSettings?.();
     });
     row.querySelector('.series-param-select').addEventListener('change', e => {
-        comparisonSeries[parseInt(row.dataset.seriesIdx)].paramCode = e.target.value;
+        comparisonSeries[parseInt(row.dataset.seriesIdx, 10)].paramCode = e.target.value;
         onSaveSettings?.();
     });
     row.querySelector('.remove-series-btn').addEventListener('click', function () {
@@ -107,8 +107,8 @@ export function addComparisonSeriesRow(siteNumber, paramCode, onSaveSettings) {
  */
 export function removeComparisonSeriesRow(row, onSaveSettings) {
     const btn = row.querySelector('.remove-series-btn');
-    if (btn?.dataset.removeTimer) clearTimeout(parseInt(btn.dataset.removeTimer));
-    const idx = parseInt(row.dataset.seriesIdx);
+    if (btn?.dataset.removeTimer) clearTimeout(parseInt(btn.dataset.removeTimer, 10));
+    const idx = parseInt(row.dataset.seriesIdx, 10);
     comparisonSeries.splice(idx, 1);
     row.remove();
 

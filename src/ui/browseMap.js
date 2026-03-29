@@ -5,7 +5,7 @@
 
 import { loadLeaflet } from './map.js';
 import { escapeHtml, formatRelativeTime } from '../utils/format.js';
-import { STATE_NAMES, PARAMETERS, getParamLabel, USGS_MISSING } from '../constants.js';
+import { STATE_NAMES, getParamLabel, USGS_MISSING } from '../constants.js';
 
 // ── State bounding boxes [minLat, minLon, maxLat, maxLon] ────────────────────
 const STATE_BOUNDS = {
@@ -231,6 +231,7 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
     _loadHandler = (e) => {
         const btn = e.target.closest('[data-load-site]');
         if (btn && _onSelect) {
+            if (!btn.dataset.loadSite) return;
             const cb = _onSelect;
             closeBrowseMap(true);
             cb(btn.dataset.loadSite);
@@ -987,14 +988,18 @@ async function _fetchStateConditions(state, siteCodes) {
     // 1b. Per-site fallback for sites missed by the state-wide query, batched ≤100
     const BATCH = 100;
     const _fetchIVBatch = async (codes, paramCode) => {
+        const promises = [];
         for (let i = 0; i < codes.length; i += BATCH) {
             const chunk = codes.slice(i, i + BATCH);
-            try {
-                const r = await fetch(`https://waterservices.usgs.gov/nwis/iv/?format=json` +
-                    `&sites=${chunk.join(',')}&period=PT3H&parameterCd=${paramCode}`);
-                if (r.ok) _parseIV((await r.json()).value?.timeSeries ?? [], paramCode);
-            } catch (_) { /* chunk failed; those sites stay no-data */ }
+            promises.push(
+                fetch(`https://waterservices.usgs.gov/nwis/iv/?format=json` +
+                    `&sites=${chunk.join(',')}&period=PT3H&parameterCd=${paramCode}`)
+                    .then(r => r.ok ? r.json() : null)
+                    .then(data => { if (data) _parseIV(data.value?.timeSeries ?? [], paramCode); })
+                    .catch(() => { /* chunk failed; those sites stay no-data */ })
+            );
         }
+        await Promise.allSettled(promises);
     };
 
     const missing = siteCodes.filter(c => !ivBySite.has(c));
@@ -1023,7 +1028,7 @@ async function _fetchStateConditions(state, siteCodes) {
         if (si === -1 || mi === -1 || di === -1 || p10i === -1) return;
         for (const line of lines.slice(2)) {
             const c = line.split('\t');
-            if (parseInt(c[mi]) !== month || parseInt(c[di]) !== day) continue;
+            if (parseInt(c[mi], 10) !== month || parseInt(c[di], 10) !== day) continue;
             const code = c[si]?.trim();
             if (!code) continue;
             const p10 = parseFloat(c[p10i]), p25 = parseFloat(c[p25i]),
@@ -1048,7 +1053,7 @@ async function _fetchStateConditions(state, siteCodes) {
         try {
             const url = `https://waterservices.usgs.gov/nwis/stat/?format=rdb` +
                 `&sites=${chunk.join(',')}&statReportType=daily` +
-                `&statType=P10,P25,P75,P90&parameterCd=00060`;
+                `&statTypeCd=P10,P25,P75,P90&parameterCd=00060`;
             const resp = await fetch(url);
             if (resp.ok) _parseStats(await resp.text());
         } catch (_) { /* chunk degrades to not-ranked */ }

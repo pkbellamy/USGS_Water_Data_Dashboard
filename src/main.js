@@ -1,15 +1,14 @@
 import { loadSettings, saveSettings } from './api/storage.js';
 import { fetchSiteTimeSeries, fetchPercentileStats } from './api/usgs.js';
 import { parseSeriesFromResponse } from './utils/parse.js';
-import { SERIES_COLORS, FETCH_TIMEOUT_MS, STORAGE_KEY, getParamName, getParamUnit } from './constants.js';
+import { SERIES_COLORS, FETCH_TIMEOUT_MS, getParamName, getParamUnit } from './constants.js';
 import { escapeHtml } from './utils/format.js';
 
 import { renderChart, zoomIn, zoomOut } from './ui/chart.js';
 import {
-    showError, displayStatistics, displaySiteInfo,
+    showError, showErrorHtml, displayStatistics, displaySiteInfo,
     displayQualifierNotice, displayAdditionalParameters,
 } from './ui/stats.js';
-import { openMiniMap, closeMiniMap } from './ui/map.js';
 import { openBrowseMap, closeBrowseMap, zoomBrowseMapToState, clearSavedMapState } from './ui/browseMap.js';
 import {
     getComparisonSeries, clearComparisonSeries,
@@ -95,7 +94,7 @@ function appendRetryBtn() {
     const errEl = document.getElementById('chart').querySelector('.error');
     if (!errEl) return;
     const btn = Object.assign(document.createElement('button'), { textContent: 'Retry' });
-    btn.style.cssText = 'margin-top:8px;padding:4px 14px;cursor:pointer;';
+    btn.classList.add('retry-btn');
     btn.addEventListener('click', fetchData, { once: true });
     errEl.appendChild(btn);
 }
@@ -116,7 +115,7 @@ function _renderMethodNotice() {
 
     noticeEl.querySelectorAll('.method-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-            const idx = parseInt(btn.dataset.methodIndex);
+            const idx = parseInt(btn.dataset.methodIndex, 10);
             if (idx === _multiMethodData.activeIndex) return;
             _multiMethodData.activeIndex = idx;
             const { apiData, parameterCode, color } = _multiMethodData;
@@ -207,7 +206,7 @@ async function fetchData() {
             const { siteNumber: sn, parameterCode: pc, colorIdx } = allRequests[idx];
 
             if (!data.value?.timeSeries?.length) {
-                showError(
+                showErrorHtml(
                     `No data available for site ${escapeHtml(sn)} with parameter ${getParamName(pc)}.<br><br>` +
                     'Possible reasons: parameter not measured at this site, no data for the date range, or incorrect site number.'
                 );
@@ -218,7 +217,7 @@ async function fetchData() {
             try {
                 parsed = parseSeriesFromResponse(data, pc, SERIES_COLORS[colorIdx]);
             } catch (e) {
-                showError(escapeHtml(e.message));
+                showError(e.message);
                 return;
             }
             parsedSeries.push({ parsed, apiData: data, isPrimary: idx === 0 });
@@ -330,7 +329,7 @@ async function fetchData() {
         } else {
             msg += escapeHtml(error.message);
         }
-        showError(msg);
+        showErrorHtml(msg);
         appendRetryBtn();
 
     } finally {
@@ -357,8 +356,8 @@ function initSidebarResize() {
     document.addEventListener('mousemove', e => {
         if (!resizer.classList.contains('resizing')) return;
         const newWidth = startWidth + (e.clientX - startX);
-        const min = parseInt(getComputedStyle(sidebar).minWidth) || 200;
-        const max = parseInt(getComputedStyle(sidebar).maxWidth) || 600;
+        const min = parseInt(getComputedStyle(sidebar).minWidth, 10) || 200;
+        const max = parseInt(getComputedStyle(sidebar).maxWidth, 10) || 600;
         sidebar.style.width = `${Math.min(max, Math.max(min, newWidth))}px`;
     });
 

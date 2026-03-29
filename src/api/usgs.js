@@ -29,36 +29,37 @@ export async function fetchSiteTimeSeries(siteNumber, parameterCode, startDate, 
 }
 
 /**
- * Fetch the last 7 days of data for a site to determine which parameters are available.
+ * Fetch available IV parameters for a site using the Site Service metadata endpoint.
  * Returns a Map of paramCode → { name, unit } for known parameters only.
  * Returns an empty Map if the site has no data or no recognized parameters.
+ * Uses RDB metadata (bytes) rather than full IV data (MB).
  */
 export async function fetchAvailableParameters(siteNumber, signal) {
-    const endDate   = new Date().toISOString().split('T')[0];
-    const startDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-    const url = `${BASE_IV}?format=json` +
+    const url = `${BASE_SITE}?format=rdb` +
         `&sites=${encodeURIComponent(siteNumber)}` +
-        `&startDT=${startDate}&endDT=${endDate}` +
-        `&siteStatus=all`;
+        `&outputDataTypeCd=iv&siteStatus=all`;
 
     const response = await fetch(url, { signal });
     if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
 
-    const data = await response.json();
+    const text    = await response.text();
+    const lines   = text.split('\n').filter(l => !l.startsWith('#') && l.trim());
+    if (lines.length < 3) return new Map();   // header + datatype row + at least one data row
+
+    const headers = lines[0].split('\t');
+    const parmIdx = headers.indexOf('parm_cd');
+    if (parmIdx === -1) return new Map();
+
     const result = new Map();
-
-    if (!data.value?.timeSeries?.length) return result;
-
-    data.value.timeSeries.forEach(ts => {
-        const code = ts.variable.variableCode[0].value;
-        if (PARAMETERS[code]) {
+    for (const line of lines.slice(2)) {      // skip header row (0) and datatype row (1)
+        const code = line.split('\t')[parmIdx]?.trim();
+        if (code && PARAMETERS[code] && !result.has(code)) {
             result.set(code, {
                 name: getParamLabel(code),
-                unit: ts.variable.unit.unitCode,
+                unit: PARAMETERS[code].unit,
             });
         }
-    });
-
+    }
     return result;
 }
 

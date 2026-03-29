@@ -314,7 +314,7 @@ export function initializeEventListeners({ onSaveSettings, onStateSelect, onSite
         btn.addEventListener('click', e => {
             presetBtns.forEach(b => b.classList.remove('active'));
             e.target.classList.add('active');
-            setPresetDates(parseInt(e.target.dataset.days));
+            setPresetDates(parseInt(e.target.dataset.days, 10));
             onSaveSettings();
         });
     });
