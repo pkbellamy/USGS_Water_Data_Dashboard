@@ -18,23 +18,33 @@ export function loadLeaflet() {
         const done = () => { clearTimeout(tid); resolve(); };
 
         // All CSS can load in parallel (no execution dependency)
-        [
-            'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css',
-            'https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.css',
-            'https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css',
-        ].forEach(href => {
+        const CSS_RESOURCES = [
+            { href: 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css',
+              integrity: 'sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H' },
+            { href: 'https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.css',
+              integrity: 'sha384-pmjIAcz2bAn0xukfxADbZIb3t8oRT9Sv0rvO+BR5Csr6Dhqq+nZs59P0pPKQJkEV' },
+            { href: 'https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css',
+              integrity: 'sha384-wgw+aLYNQ7dlhK47ZPK7FRACiq7ROZwgFNg0m04avm4CaXS+Z9Y7nMu8yNjBKYC+' },
+        ];
+        CSS_RESOURCES.forEach(({ href, integrity }) => {
             const link = document.createElement('link');
-            link.rel = 'stylesheet';
-            link.href = href;
+            link.rel         = 'stylesheet';
+            link.href        = href;
+            link.integrity   = integrity;
+            link.crossOrigin = 'anonymous';
             document.head.appendChild(link);
         });
 
         // Leaflet JS must load before markercluster JS
-        const leaflet = document.createElement('script');
-        leaflet.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+        const leaflet         = document.createElement('script');
+        leaflet.src           = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+        leaflet.integrity     = 'sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH';
+        leaflet.crossOrigin   = 'anonymous';
         leaflet.onload = () => {
-            const cluster = document.createElement('script');
-            cluster.src = 'https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js';
+            const cluster         = document.createElement('script');
+            cluster.src           = 'https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js';
+            cluster.integrity     = 'sha384-eXVCORTRlv4FUUgS/xmOyr66XBVraen8ATNLMESp92FKXLAMiKkerixTiBvXriZr';
+            cluster.crossOrigin   = 'anonymous';
             cluster.onload  = done;
             cluster.onerror = () => { clearTimeout(tid); reject(new Error('Failed to load Leaflet.markercluster')); };
             document.head.appendChild(cluster);
