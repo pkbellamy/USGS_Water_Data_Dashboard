@@ -1,3 +1,5 @@
+import { toMonthDay } from './format.js';
+
 /**
  * Determine the trend direction of a data series.
  * Compares the mean of the most recent 10% of points against the prior 10%.
@@ -32,12 +34,38 @@ export function buildPercentileBandData(xStart, xEnd, pctMap) {
     const d = new Date(xStart);
     d.setHours(0, 0, 0, 0);
     while (d <= xEnd) {
-        const mm = String(d.getMonth() + 1).padStart(2, '0');
-        const dd = String(d.getDate()).padStart(2, '0');
-        const p  = pctMap.get(`${mm}-${dd}`);
+        const p  = pctMap.get(toMonthDay(d));
         if (p) result.push({ date: new Date(d), P10: p.P10, P25: p.P25, P75: p.P75, P90: p.P90 });
         else skipped++;
         d.setDate(d.getDate() + 1);
     }
     return { data: result, hasGaps: skipped > 0 };
 }
+
+/**
+ * Classify a measured value against historical percentile thresholds.
+ * Returns one of: 'much-above' | 'above' | 'normal' | 'below' | 'much-below'
+ * Returns null if pct is falsy or value is not a finite number.
+ */
+export function classifyCondition(value, pct) {
+    if (!pct || !isFinite(value)) return null;
+    if (value > pct.P90) return 'much-above';
+    if (value > pct.P75) return 'above';
+    if (value >= pct.P25) return 'normal';
+    if (value >= pct.P10) return 'below';
+    return 'much-below';
+}
+
+/**
+ * Display strings for condition keys returned by classifyCondition.
+ * label:   stats panel text
+ * css:     CSS class for .stat-condition element
+ * tooltip: chart tooltip text
+ */
+export const CONDITION_DISPLAY = {
+    'much-above': { label: 'Much Above Normal', css: 'cond-high',   tooltip: 'Much above normal for this day-of-year' },
+    'above':      { label: 'Above Normal',      css: 'cond-above',  tooltip: 'Above normal for this day-of-year'      },
+    'normal':     { label: 'Near Normal',       css: 'cond-normal', tooltip: 'Near normal for this day-of-year'       },
+    'below':      { label: 'Below Normal',      css: 'cond-below',  tooltip: 'Below normal for this day-of-year'      },
+    'much-below': { label: 'Much Below Normal', css: 'cond-low',    tooltip: 'Much below normal for this day-of-year' },
+};

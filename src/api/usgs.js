@@ -1,5 +1,5 @@
 import { PARAMETERS, getParamLabel, FETCH_TIMEOUT_MS } from '../constants.js';
-import { parseRdbPercentiles } from '../utils/parse.js';
+import { parseRdbPercentiles, parseRdbRows } from '../utils/parse.js';
 
 const BASE_IV  = 'https://waterservices.usgs.gov/nwis/iv/';
 const BASE_STAT = 'https://waterservices.usgs.gov/nwis/stat/';
@@ -42,17 +42,15 @@ export async function fetchAvailableParameters(siteNumber, signal) {
     const response = await fetch(url, { signal });
     if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
 
-    const text    = await response.text();
-    const lines   = text.split('\n').filter(l => !l.startsWith('#') && l.trim());
-    if (lines.length < 3) return new Map();   // header + datatype row + at least one data row
+    const rdb = parseRdbRows(await response.text());
+    if (!rdb) return new Map();
 
-    const headers = lines[0].split('\t');
-    const parmIdx = headers.indexOf('parm_cd');
+    const parmIdx = rdb.headers.indexOf('parm_cd');
     if (parmIdx === -1) return new Map();
 
     const result = new Map();
-    for (const line of lines.slice(2)) {      // skip header row (0) and datatype row (1)
-        const code = line.split('\t')[parmIdx]?.trim();
+    for (const cols of rdb.rows) {
+        const code = cols[parmIdx]?.trim();
         if (code && PARAMETERS[code] && !result.has(code)) {
             result.set(code, {
                 name: getParamLabel(code),

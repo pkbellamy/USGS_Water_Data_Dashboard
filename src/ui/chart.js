@@ -1,7 +1,7 @@
 import * as d3 from 'd3';
 import { QUALIFIER_CODES, getParamName, getParamUnit } from '../constants.js';
-import { buildPercentileBandData } from '../utils/stats.js';
-import { escapeHtml } from '../utils/format.js';
+import { buildPercentileBandData, classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
+import { escapeHtml, toMonthDay } from '../utils/format.js';
 import { updateLegend } from './stats.js';
 
 // ── Module-level state ────────────────────────────────────────────────────────
@@ -292,17 +292,10 @@ export function renderChart(seriesArray, currentPercentileData) {
 
                 let pctText = '';
                 if (currentPercentileData && currentPercentileData !== 'error' && currentPercentileData !== false) {
-                    const mm  = String(d.date.getMonth() + 1).padStart(2, '0');
-                    const dd2 = String(d.date.getDate()).padStart(2, '0');
-                    const pct = currentPercentileData.get(`${mm}-${dd2}`);
-                    if (pct) {
-                        let label;
-                        if      (d.value > pct.P90)  label = 'Much above normal for this day';
-                        else if (d.value > pct.P75)  label = 'Above normal for this day';
-                        else if (d.value >= pct.P25) label = 'Near normal for this day';
-                        else if (d.value >= pct.P10) label = 'Below normal for this day';
-                        else                          label = 'Much below normal for this day';
-                        pctText = `<div class="tooltip-stat">${label}<br>Normal: ${pct.P25.toFixed(1)}–${pct.P75.toFixed(1)} ${getParamUnit(s.parameterCode)}</div>`;
+                    const pct = currentPercentileData.get(toMonthDay(d.date));
+                    const key = classifyCondition(d.value, pct);
+                    if (key) {
+                        pctText = `<div class="tooltip-stat">${CONDITION_DISPLAY[key].tooltip}<br>Normal: ${pct.P25.toFixed(1)}–${pct.P75.toFixed(1)} ${getParamUnit(s.parameterCode)}</div>`;
                     }
                 }
 

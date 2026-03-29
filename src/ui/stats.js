@@ -1,6 +1,6 @@
 import { QUALIFIER_CODES, USGS_MISSING, getParamName, getParamUnit } from '../constants.js';
-import { calculateTrend } from '../utils/stats.js';
-import { escapeHtml, formatRelativeTime } from '../utils/format.js';
+import { calculateTrend, classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
+import { escapeHtml, formatRelativeTime, toMonthDay } from '../utils/format.js';
 import { openMiniMap, closeMiniMap, resetMap } from './map.js';
 
 /** Render a plain-text error message into the chart container (HTML-escapes the text). */
@@ -51,20 +51,14 @@ export function displayStatistics(data, paramCode, currentPercentileData) {
                 <div class="stat-value" style="font-size:0.7em;color:#999;">No historical<br>data available</div>
             </div>`;
     } else if (currentPercentileData && lastPoint) {
-        const mm  = String(lastPoint.date.getMonth() + 1).padStart(2, '0');
-        const dd  = String(lastPoint.date.getDate()).padStart(2, '0');
-        const pct = currentPercentileData.get(`${mm}-${dd}`);
-        if (pct) {
-            let label, cls;
-            if      (lastPoint.value > pct.P90)  { label = 'Much Above Normal'; cls = 'cond-high';   }
-            else if (lastPoint.value > pct.P75)  { label = 'Above Normal';      cls = 'cond-above';  }
-            else if (lastPoint.value >= pct.P25) { label = 'Near Normal';       cls = 'cond-normal'; }
-            else if (lastPoint.value >= pct.P10) { label = 'Below Normal';      cls = 'cond-below';  }
-            else                                 { label = 'Much Below Normal';  cls = 'cond-low';    }
+        const pct = currentPercentileData.get(toMonthDay(lastPoint.date));
+        const key = classifyCondition(lastPoint.value, pct);
+        if (key) {
+            const { label, css } = CONDITION_DISPLAY[key];
             conditionHTML = `
                 <div class="stat-box">
                     <div class="stat-label">Condition</div>
-                    <div class="stat-value stat-condition ${cls}">${label}</div>
+                    <div class="stat-value stat-condition ${css}">${label}</div>
                 </div>`;
         }
     }

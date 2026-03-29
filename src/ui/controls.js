@@ -1,5 +1,6 @@
 import { STATE_NAMES, PARAMETERS, getParamLabel } from '../constants.js';
 import { escapeHtml } from '../utils/format.js';
+import { parseRdbRows } from '../utils/parse.js';
 import { fetchAvailableParameters } from '../api/usgs.js';
 import { showError } from './stats.js';
 import { addComparisonSeriesRow, refreshAddSeriesBtn } from './series.js';
@@ -141,22 +142,18 @@ export async function loadSitesForState() {
         const response = await fetch(url);
         if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
 
-        const text  = await response.text();
-        const lines = text.split('\n').filter(l => !l.startsWith('#') && l.trim());
+        const text = await response.text();
+        const rdb  = parseRdbRows(text);
+        if (!rdb) throw new Error('No sites found for this state.');
 
-        if (lines.length < 3) throw new Error('No sites found for this state.');
-
-        const headers     = lines[0].split('\t');
-        const siteNoIdx   = headers.indexOf('site_no');
+        const { headers, rows } = rdb;
+        const siteNoIdx    = headers.indexOf('site_no');
         const stationNmIdx = headers.indexOf('station_nm');
         if (siteNoIdx === -1 || stationNmIdx === -1)
             throw new Error('Unexpected response format from USGS site service.');
 
-        const sites = lines.slice(2)
-            .map(line => {
-                const cols = line.split('\t');
-                return { code: cols[siteNoIdx]?.trim(), name: cols[stationNmIdx]?.trim() };
-            })
+        const sites = rows
+            .map(cols => ({ code: cols[siteNoIdx]?.trim(), name: cols[stationNmIdx]?.trim() }))
             .filter(s => s.code && s.name)
             .sort((a, b) => a.name.localeCompare(b.name));
 

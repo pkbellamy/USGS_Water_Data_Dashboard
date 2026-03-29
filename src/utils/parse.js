@@ -1,6 +1,21 @@
 import { USGS_MISSING } from '../constants.js';
 
 /**
+ * Parse a USGS RDB response body into headers and data rows.
+ * Strips comment lines (starting with '#') and the RDB datatype row (index 1).
+ * Returns { headers: string[], rows: string[][] }
+ * Returns null if the response has fewer than 3 non-comment lines (no data rows).
+ */
+export function parseRdbRows(text) {
+    const lines = text.split('\n').filter(l => !l.startsWith('#') && l.trim() !== '');
+    if (lines.length < 3) return null;
+    return {
+        headers: lines[0].split('\t'),
+        rows:    lines.slice(2).map(l => l.split('\t')),
+    };
+}
+
+/**
  * Parse a single USGS IV API response into a series object.
  * Throws an Error with a user-facing message if the data is unusable.
  *

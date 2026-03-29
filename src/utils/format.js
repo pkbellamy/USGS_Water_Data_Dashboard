@@ -25,3 +25,12 @@ export function formatRelativeTime(date, now = Date.now()) {
     const days = Math.round(hrs / 24);
     return `${days} day${days === 1 ? '' : 's'} ago`;
 }
+
+/**
+ * Format a Date as "MM-DD" for USGS percentile map lookup.
+ * e.g. March 5 → "03-05"
+ */
+export function toMonthDay(date) {
+    return String(date.getMonth() + 1).padStart(2, '0') + '-' +
+           String(date.getDate()).padStart(2, '0');
+}

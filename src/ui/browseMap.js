@@ -6,6 +6,8 @@
 import { loadLeaflet } from './map.js';
 import { escapeHtml, formatRelativeTime } from '../utils/format.js';
 import { STATE_NAMES, getParamLabel, USGS_MISSING } from '../constants.js';
+import { parseRdbRows } from '../utils/parse.js';
+import { classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
 
 // ── State bounding boxes [minLat, minLon, maxLat, maxLon] ────────────────────
 const STATE_BOUNDS = {
@@ -86,13 +88,8 @@ const CONDITION_COLORS = {
     'no-data':     { fill: '#BBBBBB', border: '#888888' },  // gray        no IV data
 };
 
-// Full labels used in popup
+// Labels for special conditions not covered by CONDITION_DISPLAY
 const CONDITION_LABELS = {
-    'much-above':  'Much above normal for this day-of-year',
-    'above':       'Above normal for this day-of-year',
-    'normal':      'Near normal for this day-of-year',
-    'below':       'Below normal for this day-of-year',
-    'much-below':  'Much below normal for this day-of-year',
     'not-flowing': 'Not flowing',
     'not-ranked':  'Not ranked',
     'no-data':     'Recent data unavailable',
@@ -909,7 +906,7 @@ function _loadingPopupHtml(site) {
 }
 
 function _conditionsPopupHtml(siteCode, entry) {
-    const condLabel  = CONDITION_LABELS[entry.condition] ?? 'Data unavailable';
+    const condLabel  = CONDITION_DISPLAY[entry.condition]?.tooltip ?? CONDITION_LABELS[entry.condition] ?? 'Data unavailable';
     const trendLabel = { rising: 'Rising', steady: 'Remaining steady', falling: 'Falling' }[entry.trend];
 
     let bodyHtml;
@@ -1018,16 +1015,15 @@ async function _fetchStateConditions(state, siteCodes) {
     const day   = now.getDate();
 
     const _parseStats = (text) => {
-        const lines = text.split('\n').filter(l => !l.startsWith('#') && l.trim());
-        if (lines.length < 3) return;
-        const h    = lines[0].split('\t');
+        const rdb = parseRdbRows(text);
+        if (!rdb) return;
+        const { headers: h, rows } = rdb;
         const si   = h.indexOf('site_no'),   mi   = h.indexOf('month_nu'),
               di   = h.indexOf('day_nu'),     p10i = h.indexOf('p10_va'),
               p25i = h.indexOf('p25_va'),     p75i = h.indexOf('p75_va'),
               p90i = h.indexOf('p90_va');
         if (si === -1 || mi === -1 || di === -1 || p10i === -1) return;
-        for (const line of lines.slice(2)) {
-            const c = line.split('\t');
+        for (const c of rows) {
             if (parseInt(c[mi], 10) !== month || parseInt(c[di], 10) !== day) continue;
             const code = c[si]?.trim();
             if (!code) continue;
@@ -1067,14 +1063,9 @@ async function _fetchStateConditions(state, siteCodes) {
         const stats = (iv?.paramCode === '00060') ? statsBySite.get(code) : undefined;
         if (!iv) { out.set(code, { condition: 'no-data' }); continue; }
 
-        let condition;
-        if (iv.value <= 0)            condition = 'not-flowing';
-        else if (!stats)              condition = 'not-ranked';
-        else if (iv.value > stats.P90) condition = 'much-above';
-        else if (iv.value > stats.P75) condition = 'above';
-        else if (iv.value >= stats.P25) condition = 'normal';
-        else if (iv.value >= stats.P10) condition = 'below';
-        else                           condition = 'much-below';
+        const condition = iv.value <= 0
+            ? 'not-flowing'
+            : (classifyCondition(iv.value, stats) ?? 'not-ranked');
 
         out.set(code, {
             condition, trend: iv.trend, value: iv.value,
@@ -1107,28 +1098,22 @@ async function _fetchSitesWithCoords(state) {
     const resp = await fetch(url);
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
 
-    const text  = await resp.text();
-    const lines = text.split('\n').filter(l => !l.startsWith('#') && l.trim());
-    if (lines.length < 3) return [];
+    const rdb = parseRdbRows(await resp.text());
+    if (!rdb) return [];
 
-    const headers   = lines[0].split('\t');
+    const { headers, rows } = rdb;
     const siteNoIdx = headers.indexOf('site_no');
     const nameIdx   = headers.indexOf('station_nm');
     const latIdx    = headers.indexOf('dec_lat_va');
     const lonIdx    = headers.indexOf('dec_long_va');
-
     if (siteNoIdx === -1 || nameIdx === -1 || latIdx === -1 || lonIdx === -1) return [];
 
-    return lines.slice(2)
-        .map(line => {
-            const cols = line.split('\t');
-            return {
-                code: cols[siteNoIdx]?.trim(),
-                name: cols[nameIdx]?.trim(),
-                lat:  parseFloat(cols[latIdx]),
-                lon:  parseFloat(cols[lonIdx]),
-            };
-        })
+    return rows.map(cols => ({
+        code: cols[siteNoIdx]?.trim(),
+        name: cols[nameIdx]?.trim(),
+        lat:  parseFloat(cols[latIdx]),
+        lon:  parseFloat(cols[lonIdx]),
+    }))
         .filter(s => s.code && s.name && !isNaN(s.lat) && !isNaN(s.lon));
 }
 
