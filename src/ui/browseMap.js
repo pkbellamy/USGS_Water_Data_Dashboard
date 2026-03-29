@@ -67,6 +67,7 @@ const STATE_BOUNDS = {
 
 // Display names for codes not in STATE_NAMES
 const EXTRA_NAMES = { DC: 'Washington D.C.', PR: 'Puerto Rico' };
+const ALL_AREA_NAMES = { ...STATE_NAMES, ...EXTRA_NAMES };
 
 // Minimum zoom level before gage loading begins.
 const MIN_ZOOM_LOAD = 6;
@@ -74,6 +75,12 @@ const MIN_ZOOM_LOAD = 6;
 // Inset maps (AK/HI/PR) are visible only at national scale — hidden once the
 // user zooms in to state/regional level where gages start loading.
 const INSET_MAX_ZOOM = 5;  // = MIN_ZOOM_LOAD - 1
+
+// Default CONUS (contiguous US) bounds for initial map view
+const CONUS_BOUNDS = [[24.5, -124.8], [49.4, -66.9]];
+
+// IV data lookback window for browse-map condition fetches (ISO 8601 duration)
+const BROWSE_MAP_PERIOD = 'PT3H';
 
 // ── Condition color scheme (matches USGS National Water Dashboard) ────────────
 // Each entry: { fill, border } CSS color strings for circleMarker styling.
@@ -268,12 +275,16 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
 
     if (_savedMapState) {
         _map.setView(_savedMapState.center, _savedMapState.zoom);
-    } else if (_lsMapState?.center && _lsMapState?.zoom) {
+    } else if (
+        typeof _lsMapState?.center?.lat === 'number' && isFinite(_lsMapState.center.lat) &&
+        typeof _lsMapState?.center?.lng === 'number' && isFinite(_lsMapState.center.lng) &&
+        typeof _lsMapState?.zoom        === 'number' && isFinite(_lsMapState.zoom)
+    ) {
         _map.setView(_lsMapState.center, _lsMapState.zoom);
     } else if (initialCenter) {
         _map.setView([initialCenter.lat, initialCenter.lon], 10);
     } else {
-        _map.fitBounds([[24.5, -124.8], [49.4, -66.9]], { padding: [10, 10] });
+        _map.fitBounds(CONUS_BOUNDS, { padding: [10, 10] });
     }
     _map.invalidateSize();
 
@@ -598,7 +609,7 @@ function _createInsets() {
 
 function _populateStateSelect(sel) {
     sel.innerHTML = '<option value="">— Zoom to State —</option>';
-    const allNames = { ...STATE_NAMES, ...EXTRA_NAMES };
+    const allNames = ALL_AREA_NAMES;
     Object.keys(STATE_BOUNDS)
         .sort((a, b) => (allNames[a] || a).localeCompare(allNames[b] || b))
         .forEach(code => {
@@ -716,7 +727,7 @@ function _updateStatusBar() {
     const statusEl = document.getElementById('browseMapStatus');
     if (!statusEl || !_map) return;
 
-    const allNames = { ...STATE_NAMES, ...EXTRA_NAMES };
+    const allNames = ALL_AREA_NAMES;
 
     if (!_stateFilter && !_nameFilter) {
         // No filters — standard gage count
@@ -961,7 +972,10 @@ async function _fetchStateConditions(state, siteCodes) {
             const latestVal = parseFloat(good[0].value);
             let trend = 'steady';
             if (good.length >= 2) {
-                const delta  = latestVal - parseFloat(good[1].value);
+                const delta = latestVal - parseFloat(good[1].value);
+                // Two-point delta (latest vs immediately prior reading) over the short BROWSE_MAP_PERIOD
+                // window. Uses 2% relative / 0.05 absolute threshold — more sensitive than
+                // the 5% / 10-point window in utils/stats.js, where a longer series is expected.
                 const thresh = Math.max(Math.abs(latestVal) * 0.02, 0.05);
                 if (delta > thresh)       trend = 'rising';
                 else if (delta < -thresh) trend = 'falling';
@@ -977,7 +991,7 @@ async function _fetchStateConditions(state, siteCodes) {
     try {
         const url = `https://waterservices.usgs.gov/nwis/iv/?format=json` +
             `&stateCd=${encodeURIComponent(state)}&siteStatus=active` +
-            `&siteTypeCd=ST,ST-CA,ST-DCH,ST-TS&period=PT3H&parameterCd=00060`;
+            `&siteTypeCd=ST,ST-CA,ST-DCH,ST-TS&period=${BROWSE_MAP_PERIOD}&parameterCd=00060`;
         const resp = await fetch(url);
         if (resp.ok) _parseIV((await resp.json()).value?.timeSeries ?? [], '00060');
     } catch (_) { /* markers stay no-data */ }
@@ -990,7 +1004,7 @@ async function _fetchStateConditions(state, siteCodes) {
             const chunk = codes.slice(i, i + BATCH);
             promises.push(
                 fetch(`https://waterservices.usgs.gov/nwis/iv/?format=json` +
-                    `&sites=${chunk.join(',')}&period=PT3H&parameterCd=${paramCode}`)
+                    `&sites=${chunk.join(',')}&period=${BROWSE_MAP_PERIOD}&parameterCd=${paramCode}`)
                     .then(r => r.ok ? r.json() : null)
                     .then(data => { if (data) _parseIV(data.value?.timeSeries ?? [], paramCode); })
                     .catch(() => { /* chunk failed; those sites stay no-data */ })
@@ -1151,7 +1165,10 @@ async function _runSearch(input, btn) {
 
     try {
         const result = await _geocode(query);
-        const [s, n, w, e] = result.boundingbox.map(parseFloat);
+        const bb = result.boundingbox;
+        if (!Array.isArray(bb) || bb.length < 4) throw new Error('Geocoder returned unexpected result format');
+        const [s, n, w, e] = bb.map(parseFloat);
+        if ([s, n, w, e].some(v => !isFinite(v))) throw new Error('Geocoder returned invalid coordinates');
         _map.fitBounds([[s, w], [n, e]], { maxZoom: 12, padding: [16, 16] });
         if (statusEl) statusEl.textContent = `Showing: ${result.display_name}`;
     } catch (err) {

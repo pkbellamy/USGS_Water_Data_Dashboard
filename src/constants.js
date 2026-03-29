@@ -55,3 +55,4 @@ export const SERIES_COLORS    = ['#4682b4', '#e07b39', '#3a7d44', '#c0392b'];
 export const FETCH_TIMEOUT_MS = 30_000;
 export const STORAGE_KEY      = 'usgs_dashboard_settings';
 export const MAX_SERIES       = 4;
+export const OSM_BASE_URL     = 'https://www.openstreetmap.org/';

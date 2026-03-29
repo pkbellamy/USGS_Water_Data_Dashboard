@@ -1,4 +1,4 @@
-import { QUALIFIER_CODES, USGS_MISSING, getParamName, getParamUnit } from '../constants.js';
+import { QUALIFIER_CODES, USGS_MISSING, OSM_BASE_URL, getParamName, getParamUnit } from '../constants.js';
 import { calculateTrend, classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
 import { escapeHtml, formatRelativeTime, toMonthDay } from '../utils/format.js';
 import { openMiniMap, closeMiniMap, resetMap } from './map.js';
@@ -173,7 +173,7 @@ export function displaySiteInfo(siteInfo) {
     grid.insertAdjacentHTML('afterend', `
         <div class="map-links-row">
             <a class="map-link"
-               href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}&zoom=13"
+               href="${OSM_BASE_URL}?mlat=${lat}&mlon=${lon}&zoom=13"
                target="_blank" rel="noopener">View on map ↗</a>
             <span class="map-link-sep">·</span>
             <button class="map-link-btn" id="miniMapToggle" type="button"

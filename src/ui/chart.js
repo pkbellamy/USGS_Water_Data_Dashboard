@@ -4,6 +4,9 @@ import { buildPercentileBandData, classifyCondition, CONDITION_DISPLAY } from '.
 import { escapeHtml, toMonthDay } from '../utils/format.js';
 import { updateLegend } from './stats.js';
 
+const MIN_CHART_ZOOM = 1;
+const MAX_CHART_ZOOM = 10;
+
 // ── Module-level state ────────────────────────────────────────────────────────
 let _zoom     = null;   // d3.zoom behavior (reset on each renderChart call)
 let _currentX = null;   // current (possibly zoomed) x scale
@@ -340,7 +343,7 @@ export function renderChart(seriesArray, currentPercentileData) {
 
     // ── Zoom ──────────────────────────────────────────────────────────────────
     _zoom = d3.zoom()
-        .scaleExtent([1, 10])
+        .scaleExtent([MIN_CHART_ZOOM, MAX_CHART_ZOOM])
         .extent([[0, 0], [width, height]])
         .on('zoom', event => _zoomed(event, x, y, yRight, yForSeries, seriesArray, svg, dataG, pctBandData, width, height, isMulti));
 
