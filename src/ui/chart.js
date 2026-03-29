@@ -28,8 +28,12 @@ export function zoomOut() {
 
 /**
  * Render the D3 chart into #chart.
- * @param {Array} seriesArray         — array of {data, parameterCode, siteName, siteCode, tzLabel, color}
- * @param {*}     currentPercentileData — null | false | 'error' | Map<"MM-DD", {P10,P25,P75,P90}>
+ * @param {Array<{data: Array<{date: Date, value: number}>, parameterCode: string,
+ *               siteName: string, siteCode: string, tzLabel: string, color: string}>} seriesArray
+ * @param {import('../api/usgs.js').PercentileData} currentPercentileData
+ * @param {{ showBands?: boolean, showStats?: boolean }} [opts]
+ *   showBands — render P10/P25/P75/P90 shaded bands (requires valid percentile data)
+ *   showStats — render mean/min/max reference lines and update the stats legend
  */
 export function renderChart(seriesArray, currentPercentileData, { showBands = false, showStats = false } = {}) {
     const isMulti = seriesArray.length > 1;

@@ -20,7 +20,7 @@ export function showErrorHtml(htmlString) {
  * Pure function — no DOM access.
  * @param {Array<{date: Date, value: number}>} data
  * @param {string} paramCode
- * @param {PercentileData} pctData
+ * @param {import('../api/usgs.js').PercentileData} pctData
  * @returns {{ mean: number, min: number, max: number, median: number,
  *             unit: string, trend: object, relTime: string, conditionKey: string|null }}
  */
@@ -51,9 +51,9 @@ export function computeSeriesStats(data, paramCode, pctData) {
 
 /**
  * Render the statistics panel for a single series.
- * @param {Array}       data                 — series data points [{date, value}]
- * @param {string}      paramCode            — USGS parameter code
- * @param {PercentileData} currentPercentileData
+ * @param {Array<{date: Date, value: number}>} data
+ * @param {string}         paramCode            — USGS parameter code
+ * @param {import('../api/usgs.js').PercentileData} currentPercentileData
  */
 export function displayStatistics(data, paramCode, currentPercentileData) {
     const { mean, min, max, median, unit, trend, relTime, conditionKey }
@@ -121,7 +121,8 @@ export function displayStatistics(data, paramCode, currentPercentileData) {
  * @param {number}  min
  * @param {number}  max
  * @param {string}  paramCode
- * @param {*}       currentPercentileData
+ * @param {import('../api/usgs.js').PercentileData} currentPercentileData
+ * @param {boolean} [showBands=false] — whether percentile band entries should appear in the legend
  */
 export function updateLegend(mean, min, max, paramCode, currentPercentileData, showBands = false) {
     const legend   = document.getElementById('legend');
