@@ -141,10 +141,12 @@ let _selectedStateFeat = null;  // currently highlighted GeoJSON feature layer
 let _stateSelectEl     = null;  // ref to the in-map state <select> element
 let _stateFilter       = null;  // active state code filter, or null = show all
 let _nameFilter        = '';    // active gage name/number query, or '' = no filter
-let _nameFilterTimer   = null;  // debounce setTimeout ID for name filter input
+let _nameFilterTimer       = null;  // debounce setTimeout ID for name filter input
+let _viewportNotifyTimer   = null;  // debounce setTimeout ID for _notifyViewportSites
 const _siteIndex     = new Map(); // siteCode → { name, lat, lon, condition, trend, value, unit, paramCode, dateTime, marker }
 const _loadedStates  = new Set();
 const _pendingStates = new Set();
+const _stateLayerMap = new Map(); // stateCode → L.geoJSON feature layer (built once per open)
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
@@ -186,7 +188,10 @@ export function closeBrowseMap(saveState = false) {
     _stateFilter       = null;
     _nameFilter        = '';
     clearTimeout(_nameFilterTimer);
-    _nameFilterTimer   = null;
+    _nameFilterTimer       = null;
+    clearTimeout(_viewportNotifyTimer);
+    _viewportNotifyTimer   = null;
+    _stateLayerMap.clear();
     // _stateGeoJson intentionally not cleared — cache persists across reopens
     _siteIndex.clear();
     _loadedStates.clear();
@@ -475,6 +480,8 @@ function _addStateGeoLayer() {
     _stateGeoLayer = L.geoJSON(_stateGeoJson, {
         style: STATE_STYLE_DEFAULT,
         onEachFeature(feature, layer) {
+            const sc = _getStateCode(feature);
+            if (sc) _stateLayerMap.set(sc, layer);
             layer.on({
                 mouseover(e) {
                     if (e.target !== _selectedStateFeat) e.target.setStyle(STATE_STYLE_HOVER);
@@ -512,12 +519,11 @@ function _highlightState(stateCode) {
     if (_stateHighlight) { _map.removeLayer(_stateHighlight); _stateHighlight = null; }
 
     if (_stateGeoLayer) {
-        _stateGeoLayer.eachLayer(layer => {
-            if (_getStateCode(layer.feature) === stateCode) {
-                layer.setStyle(STATE_STYLE_SELECTED);
-                _selectedStateFeat = layer;
-            }
-        });
+        const layer = _stateLayerMap.get(stateCode);
+        if (layer) {
+            layer.setStyle(STATE_STYLE_SELECTED);
+            _selectedStateFeat = layer;
+        }
     } else if (_map && STATE_BOUNDS[stateCode]) {
         const [s, w, n, e] = STATE_BOUNDS[stateCode];
         _stateHighlight = window.L.rectangle([[s, w], [n, e]], {
@@ -645,7 +651,7 @@ async function _loadVisibleStates() {
         .filter(c => !_loadedStates.has(c) && !_pendingStates.has(c))
         .filter(c => !_stateFilter || c === _stateFilter);
     if (toLoad.length === 0) {
-        _notifyViewportSites();
+        _scheduleNotifyViewport();
         return;
     }
 
@@ -677,7 +683,7 @@ async function _loadVisibleStates() {
 
     if (_map) _updateStatusBar();
 
-    _notifyViewportSites();
+    _scheduleNotifyViewport();
 
     // Kick off async color fetch for newly-loaded states (does not block marker display)
     results.forEach(r => {
@@ -781,7 +787,17 @@ function _clearStateFilter() {
     _stateFilter = null;
     _syncMarkerVisibility();
     _updateStatusBar();
-    _notifyViewportSites();
+    _scheduleNotifyViewport();
+}
+
+/**
+ * Debounced entry point for _notifyViewportSites.
+ * Waits 75 ms after the last call before firing, so rapid moveend
+ * events (e.g. fitBounds animations) coalesce into a single sort+filter pass.
+ */
+function _scheduleNotifyViewport() {
+    clearTimeout(_viewportNotifyTimer);
+    _viewportNotifyTimer = setTimeout(_notifyViewportSites, 75);
 }
 
 /**
@@ -967,13 +983,19 @@ async function _fetchStateConditions(state, siteCodes) {
             // Never overwrite confirmed discharge data with gage height
             if (paramCode === '00065' && ivBySite.has(code)) continue;
             const vals = ts.values[0]?.value ?? [];
-            const good = [...vals].reverse()
-                .filter(v => v.value !== null && parseFloat(v.value) !== USGS_MISSING);
-            if (!good.length) continue;
-            const latestVal = parseFloat(good[0].value);
+            let latestGood = null, priorGood = null;
+            for (let i = vals.length - 1; i >= 0; i--) {
+                const v = vals[i];
+                if (v.value !== null && parseFloat(v.value) !== USGS_MISSING) {
+                    if (!latestGood) latestGood = v;
+                    else            { priorGood = v; break; }
+                }
+            }
+            if (!latestGood) continue;
+            const latestVal = parseFloat(latestGood.value);
             let trend = 'steady';
-            if (good.length >= 2) {
-                const delta = latestVal - parseFloat(good[1].value);
+            if (priorGood) {
+                const delta = latestVal - parseFloat(priorGood.value);
                 // Two-point delta (latest vs immediately prior reading) over the short BROWSE_MAP_PERIOD
                 // window. Uses 2% relative / 0.05 absolute threshold — more sensitive than
                 // the 5% / 10-point window in utils/stats.js, where a longer series is expected.
@@ -983,7 +1005,7 @@ async function _fetchStateConditions(state, siteCodes) {
             }
             ivBySite.set(code, {
                 value: latestVal, unit: ts.variable.unit.unitCode,
-                paramCode, dateTime: good[0].dateTime, trend,
+                paramCode, dateTime: latestGood.dateTime, trend,
             });
         }
     };

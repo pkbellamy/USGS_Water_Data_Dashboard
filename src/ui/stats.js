@@ -27,9 +27,15 @@ export function showErrorHtml(htmlString) {
 export function computeSeriesStats(data, paramCode, pctData) {
     const values = data.map(d => d.value);
     const n      = values.length;
-    const mean   = values.reduce((a, b) => a + b, 0) / n;
-    const min    = Math.min(...values);
-    const max    = Math.max(...values);
+    let sum = 0, minVal = values[0], maxVal = values[0];
+    for (const v of values) {
+        sum += v;
+        if (v < minVal) minVal = v;
+        if (v > maxVal) maxVal = v;
+    }
+    const mean   = sum / n;
+    const min    = minVal;
+    const max    = maxVal;
     const sorted = [...values].sort((a, b) => a - b);
     const median = n % 2 === 0
         ? (sorted[n / 2 - 1] + sorted[n / 2]) / 2

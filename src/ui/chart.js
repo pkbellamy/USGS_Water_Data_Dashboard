@@ -85,8 +85,15 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
     const dataG = svg.append('g').attr('clip-path', 'url(#chart-clip)');
 
     // ── X scale (shared across all series) ───────────────────────────────────
-    const allDates = seriesArray.flatMap(s => s.data.map(d => d.date));
-    const x = d3.scaleTime().domain(d3.extent(allDates)).range([0, width]);
+    let minT = Infinity, maxT = -Infinity;
+    for (const s of seriesArray) {
+        for (const d of s.data) {
+            const t = d.date.getTime();
+            if (t < minT) minT = t;
+            if (t > maxT) maxT = t;
+        }
+    }
+    const x = d3.scaleTime().domain([new Date(minT), new Date(maxT)]).range([0, width]);
     _currentX = x;
 
     // ── Y scale helper ────────────────────────────────────────────────────────
