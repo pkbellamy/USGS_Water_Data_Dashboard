@@ -55,6 +55,40 @@ Ctrl+C
 
 in the terminal window where `npm run dev` is running.
 
+**Always use `Ctrl+C` in the terminal tab** — do not close the terminal window/tab while the server is running. Closing the window sends `SIGHUP` instead of `SIGINT`; some child processes ignore it and keep running in the background.
+
+### Checking for and killing lingering dev processes
+
+If the machine feels sluggish (fan noise, battery drain), or if `npm run dev` refuses to start because the port is already in use, check for stale processes:
+
+```bash
+# Find anything holding Vite's default port
+lsof -ti :5173
+
+# Or search by process name
+pgrep -fl "vite|node.*dev"
+```
+
+Kill a process holding the port:
+
+```bash
+kill $(lsof -ti :5173)
+
+# If the above doesn't work (process ignores SIGTERM):
+kill -9 $(lsof -ti :5173)
+```
+
+For convenience, add this alias to your shell profile (`~/.zshrc` or `~/.bash_profile`):
+
+```bash
+alias killdev='kill $(lsof -ti :5173) 2>/dev/null && echo "Killed" || echo "Nothing running on :5173"'
+```
+
+**Notes:**
+- `Ctrl+C` sends `SIGINT` to the foreground process group; Vite handles this cleanly in normal operation.
+- A single stray Node process is unlikely to hang macOS, but one spinning at high CPU will drain battery and cause fan noise. Check Activity Monitor or run `ps aux | grep -E "node|npm|vite" | grep -v grep` if something feels off.
+- macOS memory pressure can be inspected with `memory_pressure` in the terminal.
+
 ### Hot Module Replacement (HMR) — no restart needed
 
 Vite includes **Hot Module Replacement** out of the box. When you save a file, changes are pushed to the browser automatically:
