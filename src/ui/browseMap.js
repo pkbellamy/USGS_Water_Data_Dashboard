@@ -604,7 +604,7 @@ function _createInsets() {
         _fetchSitesWithCoords(code)
             .then(sites => {
                 if (!active) return;
-                _addSitesToCluster(sites, iLayer);
+                _addSitesToCluster(sites, iLayer, code);
                 return fetchStateConditions(code, sites.map(s => s.code));
             })
             .then(condData => {
@@ -678,7 +678,7 @@ async function _loadVisibleStates() {
             const { code, sites } = r.value;
             _pendingStates.delete(code);
             _loadedStates.add(code);
-            if (sites.length > 0) _addSitesToCluster(sites);
+            if (sites.length > 0) _addSitesToCluster(sites, null, code);
         } else {
             toLoad.forEach(c => _pendingStates.delete(c));
         }
@@ -700,11 +700,13 @@ async function _loadVisibleStates() {
 
 // ── Marker filter (state + name) ──────────────────────────────────────────────
 
-/** Returns true when lat/lon is within the active filter state, or when no state filter is set. */
-function _inFilterState(lat, lon) {
+/** Returns true when the entry belongs to the active filter state, or when no state filter is set. */
+function _inFilterState(entry) {
     if (!_stateFilter) return true;
+    if (entry.state) return entry.state === _stateFilter;
+    // Fallback: bounding box check for entries without a stored state code
     const [s, w, n, e] = STATE_BOUNDS[_stateFilter];
-    return lat >= s && lat <= n && lon >= w && lon <= e;
+    return entry.lat >= s && entry.lat <= n && entry.lon >= w && entry.lon <= e;
 }
 
 /** Returns true when entry name or site code matches the active name query, or when no query is set. */
@@ -716,7 +718,7 @@ function _matchesNameFilter(siteCode, entry) {
 
 /** Combined visibility predicate — a marker is shown only when it passes both filters. */
 function _isVisible(siteCode, entry) {
-    return _inFilterState(entry.lat, entry.lon) && _matchesNameFilter(siteCode, entry);
+    return _inFilterState(entry) && _matchesNameFilter(siteCode, entry);
 }
 
 /** Re-evaluate every marker in _siteIndex against the current filters in one pass. */
@@ -825,7 +827,7 @@ function _notifyViewportSites() {
 
 // ── Marker management ─────────────────────────────────────────────────────────
 
-function _addSitesToCluster(sites, targetLayer = null) {
+function _addSitesToCluster(sites, targetLayer = null, stateCode = null) {
     const L = window.L;
     // null = main map; resolve to the currently active layer (plain or cluster)
     const isMain = targetLayer === null;
@@ -835,7 +837,7 @@ function _addSitesToCluster(sites, targetLayer = null) {
         // All sites (main + inset) go into _siteIndex for condition tracking
         if (!_siteIndex.has(site.code)) {
             _siteIndex.set(site.code, {
-                name: site.name, lat: site.lat, lon: site.lon,
+                name: site.name, lat: site.lat, lon: site.lon, state: stateCode,
                 condition: null, trend: null, value: null,
                 unit: null, paramCode: null, dateTime: null, marker: null,
             });
