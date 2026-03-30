@@ -237,6 +237,14 @@ html, body {
     opacity: 0.6;
 }
 
+/* ─── Viewport mode label ────────────────────────────────────────────────────── */
+.viewport-mode-label {
+    display: block;
+    font-size: 0.8em;
+    color: #2980b9;
+    margin-bottom: 2px;
+}
+
 /* ─── Detect row ─────────────────────────────────────────────────────────────── */
 .detect-row {
     display: flex;

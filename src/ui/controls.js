@@ -4,9 +4,17 @@ import { fetchAvailableParameters, fetchSitesForState } from '../api/usgs.js';
 import { showError } from './stats.js';
 import { addComparisonSeriesRow, refreshAddSeriesBtn } from './series.js';
 
+// ── Naming convention ─────────────────────────────────────────────────────────
+// `_` prefix: module-private state (_fallbackTimer, _detectController, _onStateSelect,
+// _viewportMode, _viewportLabelEl). Exported functions (populateStates,
+// loadSitesForState, …) have no prefix — they are consumed by main.js.
+// Internal-only helpers would use `_` if added.
+
 // ── Module state ──────────────────────────────────────────────────────────────
 let _fallbackTimer    = null;  // pending setTimeout ID for parameter detection fallback
 let _detectController = null;  // AbortController for the in-flight fetchAvailableParameters call
+let _viewportMode     = false; // true while the sidebar is displaying viewport-mode sites
+let _viewportLabelEl  = null;  // <span> showing "— Visible in map —" above stateSelect
 
 // ── State population ──────────────────────────────────────────────────────────
 
@@ -48,27 +56,28 @@ let _onStateSelect = null;
 
 // ── Viewport-mode site list ───────────────────────────────────────────────────
 
-const VIEWPORT_VALUE = '_viewport';
-
 /**
  * Populate the sidebar site list with gages currently visible in the browse map.
- * Injects a synthetic "Visible in map" option into stateSelect to signal viewport mode.
+ * Sets _viewportMode = true and shows a "— Visible in map —" label above stateSelect.
  * @param {{ code: string, name: string }[]} sites — up to 500 visible gages, sorted by name
- * @param {number} totalCount — actual count before the 150 cap
+ * @param {number} totalCount — actual count before the 500 cap
  */
 export function updateSiteSelectFromViewport(sites, totalCount) {
+    _viewportMode = true;
+
     const stateSelect = document.getElementById('stateSelect');
     const siteSelect  = document.getElementById('siteSelect');
 
-    // Inject the synthetic viewport option once, at the top of the list.
-    if (!stateSelect.querySelector(`option[value="${VIEWPORT_VALUE}"]`)) {
-        const opt = document.createElement('option');
-        opt.value       = VIEWPORT_VALUE;
-        opt.textContent = '— Visible in map —';
-        opt.disabled    = true;
-        stateSelect.prepend(opt);
+    // Show a label above stateSelect — create it once, reuse on subsequent calls
+    if (!_viewportLabelEl) {
+        _viewportLabelEl = document.createElement('span');
+        _viewportLabelEl.className   = 'viewport-mode-label';
+        _viewportLabelEl.textContent = '— Visible in map —';
+        stateSelect.insertAdjacentElement('beforebegin', _viewportLabelEl);
     }
-    stateSelect.value = VIEWPORT_VALUE;
+
+    // Clear stateSelect to blank so loadSitesForState never fires for a fake value
+    stateSelect.value = '';
 
     siteSelect.innerHTML = '';
 
@@ -98,18 +107,18 @@ export function updateSiteSelectFromViewport(sites, totalCount) {
 }
 
 /**
- * Remove the viewport pseudo-option and reset siteSelect to the default prompt.
+ * Remove the viewport label and reset siteSelect to the default prompt.
  * Call when the browse map closes or a real site is selected.
  */
 export function clearViewportSiteSelect() {
-    const stateSelect = document.getElementById('stateSelect');
-    const siteSelect  = document.getElementById('siteSelect');
-    stateSelect.querySelector(`option[value="${VIEWPORT_VALUE}"]`)?.remove();
-    if (stateSelect.value === VIEWPORT_VALUE) {
-        stateSelect.value        = '';
-        siteSelect.disabled      = true;
-        siteSelect.innerHTML     = '<option value="">First select a state…</option>';
-    }
+    if (!_viewportMode) return;
+    _viewportMode = false;
+    _viewportLabelEl?.remove();
+    _viewportLabelEl = null;
+
+    const siteSelect = document.getElementById('siteSelect');
+    siteSelect.disabled  = true;
+    siteSelect.innerHTML = '<option value="">First select a state…</option>';
 }
 
 // ── State-based site loading ──────────────────────────────────────────────────
@@ -119,10 +128,10 @@ export async function loadSitesForState() {
     const state      = document.getElementById('stateSelect').value;
     const siteSelect = document.getElementById('siteSelect');
 
-    // '_viewport' is a transient map-mode marker — never trigger an API call for it.
-    if (!state || state === VIEWPORT_VALUE) {
+    // Refuse to load when in viewport mode or when no state is selected.
+    if (!state || _viewportMode) {
         if (!state) {
-            siteSelect.disabled = true;
+            siteSelect.disabled  = true;
             siteSelect.innerHTML = '<option value="">First select a state…</option>';
         }
         return;

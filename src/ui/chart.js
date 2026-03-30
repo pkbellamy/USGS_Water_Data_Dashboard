@@ -7,6 +7,11 @@ import { updateLegend } from './stats.js';
 const MIN_CHART_ZOOM = 1;
 const MAX_CHART_ZOOM = 10;
 
+// ── Naming convention ─────────────────────────────────────────────────────────
+// Module-level state uses the `_` prefix (_zoom, _currentX, _tooltip, _chartState).
+// The inner function makeYScale is defined inside renderChart (not module-level)
+// so it does not carry `_`. The private helper _zoomed is module-level and uses `_`.
+
 // ── Module-level state ────────────────────────────────────────────────────────
 let _zoom     = null;   // d3.zoom behavior (reset on each renderChart call)
 let _currentX = null;   // current (possibly zoomed) x scale

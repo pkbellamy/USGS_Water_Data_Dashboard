@@ -20,6 +20,13 @@ import {
     updateSiteSelectFromViewport, clearViewportSiteSelect,
 } from './ui/controls.js';
 
+// ── Naming convention ─────────────────────────────────────────────────────────
+// Module-private state variables use the `_` prefix (e.g., _fromMap, _multiMethodData).
+// Orchestrator and event-handler functions (fetchData, init, onBrowseMapSelect …)
+// do NOT use `_` because they are named event targets or wired directly via
+// addEventListener. This asymmetry is intentional — use `_` for new state vars,
+// not for new top-level orchestrators.
+
 // ── Global runtime state ──────────────────────────────────────────────────────
 let currentData           = null;  // Array of series | null
 let currentPercentileData = null;  // null | false | 'error' | Map<"MM-DD", {P10..P90}>
