@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculateTrend, buildPercentileBandData } from '../src/utils/stats.js';
+import { calculateTrend, buildPercentileBandData, classifyCondition } from '../src/utils/stats.js';
 
 // ─── calculateTrend ───────────────────────────────────────────────────────────
 
@@ -93,5 +93,55 @@ describe('buildPercentileBandData', () => {
         const { data } = buildPercentileBandData(start, end, pctMap);
         expect(data[0].date.getHours()).toBe(0);
         expect(data[0].date.getMinutes()).toBe(0);
+    });
+});
+
+// ─── classifyCondition ────────────────────────────────────────────────────────
+
+describe('classifyCondition', () => {
+    const pct = { P10: 10, P25: 25, P75: 75, P90: 90 };
+
+    it('returns null when pct is null', () => {
+        expect(classifyCondition(50, null)).toBeNull();
+    });
+
+    it('returns null when pct is undefined', () => {
+        expect(classifyCondition(50, undefined)).toBeNull();
+    });
+
+    it('returns null when value is NaN', () => {
+        expect(classifyCondition(NaN, pct)).toBeNull();
+    });
+
+    it('returns null when value is Infinity', () => {
+        expect(classifyCondition(Infinity, pct)).toBeNull();
+    });
+
+    it('returns much-above when value > P90', () => {
+        expect(classifyCondition(91, pct)).toBe('much-above');
+    });
+
+    it('returns above when value > P75 and <= P90', () => {
+        expect(classifyCondition(80, pct)).toBe('above');
+    });
+
+    it('returns normal when value >= P25 and <= P75', () => {
+        expect(classifyCondition(50, pct)).toBe('normal');
+    });
+
+    it('returns below when value >= P10 and < P25', () => {
+        expect(classifyCondition(15, pct)).toBe('below');
+    });
+
+    it('returns much-below when value < P10', () => {
+        expect(classifyCondition(5, pct)).toBe('much-below');
+    });
+
+    it('boundary: value === P90 returns above (not much-above)', () => {
+        expect(classifyCondition(90, pct)).toBe('above');
+    });
+
+    it('boundary: value === P25 returns normal', () => {
+        expect(classifyCondition(25, pct)).toBe('normal');
     });
 });

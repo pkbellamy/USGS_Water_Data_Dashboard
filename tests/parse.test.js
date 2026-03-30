@@ -1,5 +1,55 @@
 import { describe, it, expect } from 'vitest';
-import { parseRdbPercentiles, parseSeriesFromResponse } from '../src/utils/parse.js';
+import { parseRdbRows, parseRdbPercentiles, parseSeriesFromResponse } from '../src/utils/parse.js';
+
+// ─── parseRdbRows ─────────────────────────────────────────────────────────────
+
+describe('parseRdbRows', () => {
+    it('returns null for empty string', () => {
+        expect(parseRdbRows('')).toBeNull();
+    });
+
+    it('returns null for a single non-comment line', () => {
+        expect(parseRdbRows('header_only')).toBeNull();
+    });
+
+    it('returns null for exactly two non-comment lines (no data rows)', () => {
+        expect(parseRdbRows('header\ndatatypes')).toBeNull();
+    });
+
+    it('returns an object with headers and rows for 3+ non-comment lines', () => {
+        const text = 'col_a\tcol_b\n5s\t5s\nval1\tval2';
+        const result = parseRdbRows(text);
+        expect(result).not.toBeNull();
+        expect(result).toHaveProperty('headers');
+        expect(result).toHaveProperty('rows');
+    });
+
+    it('splits headers on tab', () => {
+        const text = 'col_a\tcol_b\tcol_c\n5s\t5s\t5s\nval1\tval2\tval3';
+        expect(parseRdbRows(text).headers).toEqual(['col_a', 'col_b', 'col_c']);
+    });
+
+    it('excludes the RDB datatype row (index 1) from rows', () => {
+        const text = 'col_a\tcol_b\n5s\t5s\nrow1a\trow1b\nrow2a\trow2b';
+        const { rows } = parseRdbRows(text);
+        expect(rows).toHaveLength(2);
+        expect(rows[0]).toEqual(['row1a', 'row1b']);
+    });
+
+    it('strips comment lines beginning with #', () => {
+        const text = '# comment\ncol_a\tcol_b\n5s\t5s\nval1\tval2';
+        const result = parseRdbRows(text);
+        expect(result).not.toBeNull();
+        expect(result.headers[0]).toBe('col_a');
+    });
+
+    it('strips blank lines', () => {
+        const text = 'col_a\tcol_b\n5s\t5s\n\nval1\tval2';
+        const { rows } = parseRdbRows(text);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toEqual(['val1', 'val2']);
+    });
+});
 
 // Minimal valid RDB text with 2 data rows
 const VALID_RDB = [
