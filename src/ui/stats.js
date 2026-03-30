@@ -181,7 +181,7 @@ export function displayQualifierNotice(chartData) {
 
     const messages = [...present]
         .filter(code => QUALIFIER_CODES[code]?.long)
-        .map(code => QUALIFIER_CODES[code].long);
+        .map(code => escapeHtml(QUALIFIER_CODES[code].long));
 
     if (messages.length > 0) {
         notice.className = 'qualifier-notice';
