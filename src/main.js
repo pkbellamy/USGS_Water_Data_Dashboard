@@ -4,7 +4,7 @@ import { parseSeriesFromResponse } from './utils/parse.js';
 import { SERIES_COLORS, FETCH_TIMEOUT_MS, getParamName, getParamUnit } from './constants.js';
 import { escapeHtml } from './utils/format.js';
 
-import { renderChart, zoomIn, zoomOut } from './ui/chart.js';
+import { renderChart, updateChartOverlays, resetZoom, zoomIn, zoomOut } from './ui/chart.js';
 import {
     showError, showErrorHtml, displayStatistics, displaySiteInfo,
     displayQualifierNotice, displayAdditionalParameters, initSiteInfoEvents,
@@ -357,7 +357,9 @@ async function fetchData() {
                 if (document.getElementById('showStats').checked) {
                     displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
                 }
-                if (stats) renderChart(currentData, currentPercentileData, _chartOpts());
+                // Use incremental update: pass pctData so _chartState gets the new
+                // percentile info and band data without a full SVG rebuild
+                updateChartOverlays({ ..._chartOpts(), pctData: currentPercentileData });
             });
         }
 
@@ -471,9 +473,7 @@ function initMainPanelEvents() {
         openBrowseMap(onBrowseMapSelect, onMapStateSelect, onViewportSites, _currentSiteLoc);
     });
 
-    document.getElementById('resetZoom').addEventListener('click', () => {
-        if (currentData) renderChart(currentData, currentPercentileData, _chartOpts());
-    });
+    document.getElementById('resetZoom').addEventListener('click', resetZoom);
 
     document.getElementById('zoomIn').addEventListener('click', zoomIn);
     document.getElementById('zoomOut').addEventListener('click', zoomOut);
@@ -488,17 +488,13 @@ function initMainPanelEvents() {
             displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
         } else {
             document.getElementById('statsPanel').style.display = 'none';
-            document.getElementById('legend').style.display = 'none';
         }
-        renderChart(currentData, currentPercentileData, _chartOpts());
+        updateChartOverlays(_chartOpts());
     });
 
     document.getElementById('showBands').addEventListener('change', () => {
         if (!currentData) return;
-        renderChart(currentData, currentPercentileData, _chartOpts());
-        if (currentData.length === 1 && document.getElementById('showStats').checked) {
-            displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
-        }
+        updateChartOverlays(_chartOpts());
     });
 }
 

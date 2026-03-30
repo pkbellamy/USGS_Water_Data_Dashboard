@@ -7,13 +7,15 @@ const MAX_CHART_ZOOM = 10;
 
 // ── Naming convention ─────────────────────────────────────────────────────────
 // Module-level state and private helpers use the `_` prefix (_zoom, _currentX,
-// _tooltip, _makeYScale, _buildScales, _drawSeries, _buildTooltip, _updateLegend,
-// _zoomed). Exported functions (renderChart, zoomIn, zoomOut) do not.
+// _tooltip, _chartState, _makeYScale, _buildScales, _drawSeries, _buildTooltip,
+// _updateLegend, _zoomed). Exported functions (renderChart, updateChartOverlays,
+// resetZoom, zoomIn, zoomOut) do not.
 
 // ── Module-level state ────────────────────────────────────────────────────────
-let _zoom     = null;   // d3.zoom behavior (reset on each renderChart call)
-let _currentX = null;   // current (possibly zoomed) x scale
-let _tooltip  = null;   // persistent tooltip div — created once, reused across renders
+let _zoom       = null;   // d3.zoom behavior (reset on each renderChart call)
+let _currentX   = null;   // current (possibly zoomed) x scale
+let _tooltip    = null;   // persistent tooltip div — created once, reused across renders
+let _chartState = null;   // cached render context for incremental overlay updates
 
 const _fmtDate = d3.timeFormat('%b %d, %Y %I:%M %p'); // defined once; used in tooltip mousemove
 
@@ -244,6 +246,8 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
 
     const svg   = svgEl.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
     const dataG = svg.append('g').attr('clip-path', 'url(#chart-clip)');
+    // bandG sits at the bottom of dataG so bands are always drawn beneath series paths
+    const bandG = dataG.append('g').attr('class', 'band-layer');
 
     // ── Scales ────────────────────────────────────────────────────────────────
     const { x, y, yRight, yForSeries } = _buildScales(seriesArray, width, height, needsDualY);
@@ -276,12 +280,12 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
     if (pctBandData?.length && showBands) {
         const bandArea = d3.area().x(d => x(d.date)).curve(d3.curveMonotoneX);
         // Outer bands: P10–P25 and P75–P90
-        dataG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-outer')
+        bandG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-outer')
             .attr('d', bandArea.y0(d => y(d.P10)).y1(d => y(d.P25)));
-        dataG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-outer')
+        bandG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-outer')
             .attr('d', bandArea.y0(d => y(d.P75)).y1(d => y(d.P90)));
         // Normal range: P25–P75
-        dataG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-normal')
+        bandG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-normal')
             .attr('d', bandArea.y0(d => y(d.P25)).y1(d => y(d.P75)));
 
         if (pctHasGaps) {
@@ -388,6 +392,93 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
         .on('zoom', event => _zoomed(event, x, y, yRight, yForSeries, seriesArray, svg, dataG, pctBandData, width, height, isMulti));
 
     svg.call(_zoom);
+
+    // ── Cache context for incremental overlay updates ─────────────────────────
+    _chartState = {
+        seriesArray, currentPercentileData, x, y, yRight, yForSeries,
+        svg, dataG, bandG, pctBandData, pctHasGaps,
+        width, height, margin, isMulti, needsDualY,
+    };
+}
+
+// ── Incremental overlay updates ───────────────────────────────────────────────
+
+/**
+ * Update band and stat-line overlays in-place without rebuilding the SVG.
+ * Call instead of renderChart when only showBands/showStats changed, or when
+ * percentile data arrives asynchronously.
+ * @param {{ showBands?: boolean, showStats?: boolean, pctData?: PercentileData }} [opts]
+ *   pctData — if provided, updates cached percentile data and recomputes band data
+ */
+export function updateChartOverlays({ showBands = false, showStats = false, pctData } = {}) {
+    if (!_chartState) return;
+
+    // Update cached percentile data if new data arrived
+    if (pctData !== undefined) {
+        _chartState.currentPercentileData = pctData;
+        if (!_chartState.isMulti && pctData && pctData !== 'error' && pctData !== false) {
+            const [xStart, xEnd] = _chartState.x.domain();
+            const { data, hasGaps } = buildPercentileBandData(xStart, xEnd, pctData);
+            _chartState.pctBandData = data;
+            _chartState.pctHasGaps = hasGaps;
+        } else {
+            _chartState.pctBandData = null;
+            _chartState.pctHasGaps = false;
+        }
+    }
+
+    const { seriesArray, currentPercentileData, y, svg, bandG,
+            pctBandData, pctHasGaps, width, height, margin, isMulti } = _chartState;
+
+    // ── Bands ─────────────────────────────────────────────────────────────────
+    // Use _currentX so bands reflect the current zoom level
+    bandG.selectAll('*').remove();
+    svg.selectAll('.pct-gap-notice').remove();
+    if (pctBandData?.length && showBands && !isMulti) {
+        const bandArea = d3.area().x(d => _currentX(d.date)).curve(d3.curveMonotoneX);
+        bandG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-outer')
+            .attr('d', bandArea.y0(d => y(d.P10)).y1(d => y(d.P25)));
+        bandG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-outer')
+            .attr('d', bandArea.y0(d => y(d.P75)).y1(d => y(d.P90)));
+        bandG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-normal')
+            .attr('d', bandArea.y0(d => y(d.P25)).y1(d => y(d.P75)));
+        if (pctHasGaps) {
+            svg.append('text')
+                .attr('class', 'pct-gap-notice')
+                .attr('x', width)
+                .attr('y', height + margin.bottom - 2)
+                .attr('text-anchor', 'end')
+                .text('* Percentile band incomplete — historical data unavailable for some dates');
+        }
+    }
+
+    // ── Stat lines ────────────────────────────────────────────────────────────
+    svg.selectAll('.stats-line').remove();
+    if (!isMulti && showStats) {
+        const vals   = seriesArray[0].data.map(d => d.value);
+        const mean   = d3.mean(vals);
+        const minVal = d3.min(vals);
+        const maxVal = d3.max(vals);
+        [[mean, '#2d5016'], [minVal, '#c33'], [maxVal, '#c33']].forEach(([v, color]) => {
+            svg.append('line').attr('class', 'stats-line')
+                .attr('x1', 0).attr('x2', width)
+                .attr('y1', y(v)).attr('y2', y(v)).attr('stroke', color);
+        });
+        _updateLegend(mean, minVal, maxVal, seriesArray[0].parameterCode, currentPercentileData, showBands);
+    } else if (!isMulti) {
+        // Hide legend for single-series when stats are off
+        // (multi-series legend is managed by renderChart and is never hidden here)
+        document.getElementById('legend').style.display = 'none';
+    }
+}
+
+/**
+ * Reset zoom to the base scale without re-rendering the SVG.
+ * No-op if no chart has been rendered yet.
+ */
+export function resetZoom() {
+    if (!_chartState || !_zoom) return;
+    _chartState.svg.transition().call(_zoom.transform, d3.zoomIdentity);
 }
 
 // ── Legend renderer (single-series only) ─────────────────────────────────────
@@ -456,11 +547,12 @@ function _zoomed(event, x, y, yRight, yForSeries, seriesArray, svg, dataG, pctBa
         svg.select('.area-main').attr('d', zArea(seriesArray[0].data));
 
         if (pctBandData?.length) {
-            const zBand = d3.area().x(d => newX(d.date)).curve(d3.curveMonotoneX);
-            const outers = dataG.selectAll('.pct-outer').nodes();
+            const zBand  = d3.area().x(d => newX(d.date)).curve(d3.curveMonotoneX);
+            const bandG  = dataG.select('.band-layer');
+            const outers = bandG.selectAll('.pct-outer').nodes();
             if (outers[0]) d3.select(outers[0]).attr('d', zBand.y0(d => y(d.P10)).y1(d => y(d.P25))(pctBandData));
             if (outers[1]) d3.select(outers[1]).attr('d', zBand.y0(d => y(d.P75)).y1(d => y(d.P90))(pctBandData));
-            dataG.select('.pct-normal').attr('d', zBand.y0(d => y(d.P25)).y1(d => y(d.P75))(pctBandData));
+            bandG.select('.pct-normal').attr('d', zBand.y0(d => y(d.P25)).y1(d => y(d.P75))(pctBandData));
         }
     } else {
         seriesArray.forEach((s, i) => {
