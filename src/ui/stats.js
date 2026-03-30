@@ -122,47 +122,6 @@ export function displayStatistics(data, paramCode, currentPercentileData) {
 }
 
 /**
- * Update the legend for a single-series chart.
- * @param {number}  mean
- * @param {number}  min
- * @param {number}  max
- * @param {string}  paramCode
- * @param {import('../api/usgs.js').PercentileData} currentPercentileData
- * @param {boolean} [showBands=false] — whether percentile band entries should appear in the legend
- */
-export function updateLegend(mean, min, max, paramCode, currentPercentileData, showBands = false) {
-    const legend   = document.getElementById('legend');
-    const unit     = getParamUnit(paramCode);
-
-    const pctLegend = (currentPercentileData && currentPercentileData !== 'error' && showBands) ? `
-        <div class="legend-item">
-            <div class="legend-pct-swatch" style="background:rgba(70,130,180,0.25);"></div>
-            <span>Normal range (25th–75th)</span>
-        </div>
-        <div class="legend-item">
-            <div class="legend-pct-swatch" style="background:rgba(70,130,180,0.12);"></div>
-            <span>Low/High range (10th–90th)</span>
-        </div>` : '';
-
-    legend.innerHTML = `
-        <div class="legend-item">
-            <div class="legend-color" style="background:#4682b4;"></div>
-            <span>${getParamName(paramCode)} values</span>
-        </div>
-        <div class="legend-item">
-            <div class="legend-dash" style="border-color:#2d5016;"></div>
-            <span>Mean: ${mean.toFixed(2)} ${unit}</span>
-        </div>
-        <div class="legend-item">
-            <div class="legend-dash" style="border-color:#c33;"></div>
-            <span>Min: ${min.toFixed(2)} · Max: ${max.toFixed(2)} ${unit}</span>
-        </div>
-        ${pctLegend}`;
-
-    legend.style.display = 'flex';
-}
-
-/**
  * Render the site information panel and inject the mini-map UI.
  * @param {object} siteInfo — USGS sourceInfo object from the API response
  */

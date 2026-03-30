@@ -2,8 +2,6 @@ import * as d3 from 'd3';
 import { QUALIFIER_CODES, getParamName, getParamUnit } from '../constants.js';
 import { buildPercentileBandData, classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
 import { escapeHtml, toMonthDay } from '../utils/format.js';
-import { updateLegend } from './stats.js';
-
 const MIN_CHART_ZOOM = 1;
 const MAX_CHART_ZOOM = 10;
 
@@ -202,7 +200,7 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
                 .attr('stroke', color);
         });
 
-        updateLegend(mean, minVal, maxVal, seriesArray[0].parameterCode, currentPercentileData, showBands);
+        _updateLegend(mean, minVal, maxVal, seriesArray[0].parameterCode, currentPercentileData, showBands);
     }
 
     // ── Multi-series legend ───────────────────────────────────────────────────
@@ -362,6 +360,45 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
         .on('zoom', event => _zoomed(event, x, y, yRight, yForSeries, seriesArray, svg, dataG, pctBandData, width, height, isMulti));
 
     svg.call(_zoom);
+}
+
+// ── Legend renderer (single-series only) ─────────────────────────────────────
+
+/**
+ * Update the #legend element for a single-series chart.
+ * Called only from within renderChart / updateChartOverlays when showStats is true.
+ * Moved here from stats.js (W5-E) to eliminate the peer-module import.
+ */
+function _updateLegend(mean, min, max, paramCode, currentPercentileData, showBands = false) {
+    const legend = document.getElementById('legend');
+    const unit   = getParamUnit(paramCode);
+
+    const pctLegend = (currentPercentileData && currentPercentileData !== 'error' && showBands) ? `
+        <div class="legend-item">
+            <div class="legend-pct-swatch" style="background:rgba(70,130,180,0.25);"></div>
+            <span>Normal range (25th–75th)</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-pct-swatch" style="background:rgba(70,130,180,0.12);"></div>
+            <span>Low/High range (10th–90th)</span>
+        </div>` : '';
+
+    legend.innerHTML = `
+        <div class="legend-item">
+            <div class="legend-color" style="background:#4682b4;"></div>
+            <span>${getParamName(paramCode)} values</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-dash" style="border-color:#2d5016;"></div>
+            <span>Mean: ${mean.toFixed(2)} ${unit}</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-dash" style="border-color:#c33;"></div>
+            <span>Min: ${min.toFixed(2)} · Max: ${max.toFixed(2)} ${unit}</span>
+        </div>
+        ${pctLegend}`;
+
+    legend.style.display = 'flex';
 }
 
 // ── Internal zoom handler ─────────────────────────────────────────────────────

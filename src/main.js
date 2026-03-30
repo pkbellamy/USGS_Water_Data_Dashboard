@@ -163,29 +163,156 @@ function _getFormState() {
     };
 }
 
+/**
+ * Validate form inputs before a fetch.
+ * @returns {string|null} Error message, or null if all inputs pass.
+ */
+function _validateFetchInputs(siteNumber, parameterCode, startDate, endDate, series) {
+    if (!siteNumber)    return 'Please select a stream gage or enter a site number.';
+    if (!parameterCode) return 'Please select a parameter.';
+    if (!startDate || !endDate) return 'Please select both start and end dates.';
+    if (new Date(startDate) > new Date(endDate)) return 'Start date must be before end date.';
+    for (let i = 0; i < series.length; i++) {
+        if (!series[i].siteNumber?.trim()) return `Series ${i + 2}: please enter a site number.`;
+    }
+    return null;
+}
+
+/**
+ * Reset the chart area and hide all result panels, entering loading state.
+ * @param {string[]} panelIds — element IDs to hide
+ */
+function _resetLoadingUI(panelIds) {
+    document.getElementById('chart').innerHTML = '<div class="loading">Loading data…</div>';
+    for (const id of panelIds) {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+    }
+}
+
+/**
+ * Split Promise.allSettled results and parse each fulfilled response into a series.
+ * Returns { parsedSeries, failedSeries } or null if a fatal "no data" error occurs
+ * (error already shown to user; caller should return immediately on null).
+ */
+function _parseFetchResults(settled, allRequests) {
+    const results = [], failedSeries = [];
+    settled.forEach((r, i) => {
+        if (r.status === 'fulfilled') results.push({ idx: i, data: r.value });
+        else failedSeries.push({ idx: i, reason: r.reason });
+    });
+
+    if (results.length === 0) throw new Error('All series failed to load.');
+
+    const parsedSeries = [];
+    for (const { idx, data } of results) {
+        const { siteNumber: sn, parameterCode: pc, colorIdx } = allRequests[idx];
+
+        if (!data.value?.timeSeries?.length) {
+            showErrorHtml(
+                `No data available for site ${escapeHtml(sn)} with parameter ${getParamName(pc)}.<br><br>` +
+                'Possible reasons: parameter not measured at this site, no data for the date range, or incorrect site number.'
+            );
+            return null;
+        }
+
+        let parsed;
+        try {
+            parsed = parseSeriesFromResponse(data, pc, SERIES_COLORS[colorIdx]);
+        } catch (e) {
+            showError(e.message);
+            return null;
+        }
+        parsedSeries.push({ parsed, apiData: data, isPrimary: idx === 0 });
+    }
+
+    return { parsedSeries, failedSeries };
+}
+
+/**
+ * Render all UI panels after a successful fetch + parse.
+ * Sets currentData as a side-effect.
+ */
+function _renderLoadedData(parsedSeries, failedSeries, parameterCode, allRequests) {
+    currentData   = parsedSeries.map(s => s.parsed);
+    const isMulti = currentData.length > 1;
+
+    // Warn about partial failures (without aborting)
+    if (failedSeries.length > 0) {
+        const descs = failedSeries.map(f => {
+            const req = allRequests[f.idx];
+            return `${escapeHtml(req.siteNumber)} / ${getParamName(req.parameterCode)}`;
+        });
+        const noticeEl = document.getElementById('multipleSeriesNotice');
+        noticeEl.className = 'info-notice';
+        noticeEl.innerHTML = `<strong>Warning:</strong> Could not load: ${descs.join('; ')}. Displaying available series only.`;
+        noticeEl.style.display = 'block';
+    }
+
+    // Multiple-method notice (single-series only, no other failures shown)
+    _multiMethodData = null;
+    if (!isMulti && failedSeries.length === 0) {
+        const primaryApi        = parsedSeries[0].apiData;
+        const allMatchingSeries = primaryApi.value.timeSeries.filter(
+            ts => ts.variable.variableCode[0].value === parameterCode
+        );
+        if (allMatchingSeries.length > 1) {
+            const methods = allMatchingSeries.map((ts, j) => {
+                const method = ts.values[0]?.method?.[0]?.methodDescription?.trim();
+                return { label: method || ts.variable.variableName, index: j };
+            });
+            _multiMethodData = { apiData: primaryApi, parameterCode, color: SERIES_COLORS[0], methods, activeIndex: 0 };
+            _renderMethodNotice();
+        }
+    }
+
+    // Site info (primary series)
+    const primaryTs = parsedSeries[0].apiData.value.timeSeries.find(
+        ts => ts.variable.variableCode[0].value === parameterCode
+    );
+    if (primaryTs) {
+        displaySiteInfo(primaryTs.sourceInfo);
+        const geo = primaryTs.sourceInfo.geoLocation?.geogLocation;
+        if (geo?.latitude && geo?.longitude) {
+            _currentSiteLoc = { lat: geo.latitude, lon: geo.longitude };
+        }
+    }
+
+    displayQualifierNotice(currentData[0].data);
+
+    if (!isMulti && document.getElementById('showStats').checked) {
+        displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
+    } else if (isMulti) {
+        document.getElementById('statsPanel').style.display = 'none';
+    }
+
+    renderChart(currentData, currentPercentileData, _chartOpts());
+
+    if (!isMulti) {
+        displayAdditionalParameters(parsedSeries[0].apiData, parameterCode);
+    } else {
+        document.getElementById('additionalParams').style.display = 'none';
+    }
+
+    document.getElementById('chartTitle').textContent = isMulti
+        ? 'Comparison'
+        : `${getParamName(parameterCode)} — ${currentData[0].siteName}`;
+
+    document.getElementById('zoomControls').style.display = 'flex';
+    doSaveSettings();
+}
+
 async function fetchData() {
     pruneEmptySeriesRows();
 
     const { siteNumber, parameterCode, startDate, endDate } = _getFormState();
-
-    if (!siteNumber)   { showError('Please select a stream gage or enter a site number.'); return; }
-    if (!parameterCode){ showError('Please select a parameter.'); return; }
-    if (!startDate || !endDate) { showError('Please select both start and end dates.'); return; }
-    if (new Date(startDate) > new Date(endDate)) { showError('Start date must be before end date.'); return; }
-
     const series = getComparisonSeries();
-    for (let i = 0; i < series.length; i++) {
-        if (!series[i].siteNumber?.trim()) {
-            showError(`Series ${i + 2}: please enter a site number.`);
-            return;
-        }
-    }
 
-    // Close the browse-map overlay if it is open (user clicked Load Data from sidebar)
+    const validationError = _validateFetchInputs(siteNumber, parameterCode, startDate, endDate, series);
+    if (validationError) { showError(validationError); return; }
+
     closeBrowseMap();
     clearViewportSiteSelect();
-
-    // Reset A2 data before each new fetch
     currentPercentileData = null;
 
     if (fetchController) fetchController.abort();
@@ -196,13 +323,8 @@ async function fetchData() {
     const fetchBtn = document.getElementById('fetchData');
     fetchBtn.disabled = true;
 
-    // Reset UI to loading state
-    document.getElementById('chart').innerHTML = '<div class="loading">Loading data…</div>';
-    ['siteInfo', 'statsPanel', 'legend', 'additionalParams', 'zoomControls',
-     'multipleSeriesNotice', 'qualifierNotice'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.style.display = 'none';
-    });
+    _resetLoadingUI(['siteInfo', 'statsPanel', 'legend', 'additionalParams',
+                     'zoomControls', 'multipleSeriesNotice', 'qualifierNotice']);
 
     try {
         const allRequests = [
@@ -215,108 +337,12 @@ async function fetchData() {
                 fetchSiteTimeSeries(req.siteNumber, req.parameterCode, startDate, endDate, fetchController.signal))
         );
 
-        const results = [], failedSeries = [];
-        settled.forEach((r, i) => {
-            if (r.status === 'fulfilled') results.push({ idx: i, data: r.value });
-            else failedSeries.push({ idx: i, reason: r.reason });
-        });
+        const parseResult = _parseFetchResults(settled, allRequests);
+        if (!parseResult) return;  // fatal error already shown
 
-        if (results.length === 0) throw new Error('All series failed to load.');
-
-        // Parse each fulfilled result
-        const parsedSeries = [];
-        for (const { idx, data } of results) {
-            const { siteNumber: sn, parameterCode: pc, colorIdx } = allRequests[idx];
-
-            if (!data.value?.timeSeries?.length) {
-                showErrorHtml(
-                    `No data available for site ${escapeHtml(sn)} with parameter ${getParamName(pc)}.<br><br>` +
-                    'Possible reasons: parameter not measured at this site, no data for the date range, or incorrect site number.'
-                );
-                return;
-            }
-
-            let parsed;
-            try {
-                parsed = parseSeriesFromResponse(data, pc, SERIES_COLORS[colorIdx]);
-            } catch (e) {
-                showError(e.message);
-                return;
-            }
-            parsedSeries.push({ parsed, apiData: data, isPrimary: idx === 0 });
-        }
-
-        // Warn about any series that failed (without aborting)
-        if (failedSeries.length > 0) {
-            const descs = failedSeries.map(f => {
-                const req = allRequests[f.idx];
-                return `${escapeHtml(req.siteNumber)} / ${getParamName(req.parameterCode)}`;
-            });
-            const noticeEl = document.getElementById('multipleSeriesNotice');
-            noticeEl.className = 'info-notice';
-            noticeEl.innerHTML = `<strong>Warning:</strong> Could not load: ${descs.join('; ')}. Displaying available series only.`;
-            noticeEl.style.display = 'block';
-        }
-
-        currentData    = parsedSeries.map(s => s.parsed);
-        const isMulti  = currentData.length > 1;
-
-        // Multiple-method notice (single-series only, no other failures shown)
-        _multiMethodData = null;
-        if (!isMulti && failedSeries.length === 0) {
-            const primaryApi        = parsedSeries[0].apiData;
-            const allMatchingSeries = primaryApi.value.timeSeries.filter(
-                ts => ts.variable.variableCode[0].value === parameterCode
-            );
-            if (allMatchingSeries.length > 1) {
-                const methods = allMatchingSeries.map((ts, j) => {
-                    const method = ts.values[0]?.method?.[0]?.methodDescription?.trim();
-                    return { label: method || ts.variable.variableName, index: j };
-                });
-                _multiMethodData = { apiData: primaryApi, parameterCode, color: SERIES_COLORS[0], methods, activeIndex: 0 };
-                _renderMethodNotice();
-            }
-        }
-
-        // Site info (primary series)
-        const primaryTs = parsedSeries[0].apiData.value.timeSeries.find(
-            ts => ts.variable.variableCode[0].value === parameterCode
-        );
-        if (primaryTs) {
-            displaySiteInfo(primaryTs.sourceInfo);
-            const geo = primaryTs.sourceInfo.geoLocation?.geogLocation;
-            if (geo?.latitude && geo?.longitude) {
-                _currentSiteLoc = { lat: geo.latitude, lon: geo.longitude };
-            }
-        }
-
-        // Qualifier notice
-        displayQualifierNotice(currentData[0].data);
-
-        // Statistics (single-series only)
-        if (!isMulti && document.getElementById('showStats').checked) {
-            displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
-        } else if (isMulti) {
-            document.getElementById('statsPanel').style.display = 'none';
-        }
-
-        // Chart
-        renderChart(currentData, currentPercentileData, _chartOpts());
-
-        // Additional parameters (single-series only)
-        if (!isMulti) {
-            displayAdditionalParameters(parsedSeries[0].apiData, parameterCode);
-        } else {
-            document.getElementById('additionalParams').style.display = 'none';
-        }
-
-        // Chart title
-        document.getElementById('chartTitle').textContent = isMulti
-            ? 'Comparison'
-            : `${getParamName(parameterCode)} — ${currentData[0].siteName}`;
-
-        document.getElementById('zoomControls').style.display = 'flex';
-        doSaveSettings();
+        const { parsedSeries, failedSeries } = parseResult;
+        _renderLoadedData(parsedSeries, failedSeries, parameterCode, allRequests);
+        const isMulti = currentData.length > 1;
 
         // A2: Fetch percentile stats asynchronously (single-series only)
         if (!isMulti) {
@@ -341,8 +367,7 @@ async function fetchData() {
                 showError('Request timed out after 30 seconds. Try a smaller date range or check your connection.');
                 appendRetryBtn();
             }
-            // Otherwise aborted because a newer fetch started (fetchController.abort()
-            // at the top of fetchData). Both abort paths are intentional — stay silent.
+            // Otherwise aborted because a newer fetch started — stay silent.
             return;
         }
 

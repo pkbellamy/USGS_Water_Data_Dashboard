@@ -1,7 +1,6 @@
 import { STATE_NAMES, PARAMETERS, getParamLabel } from '../constants.js';
 import { escapeHtml } from '../utils/format.js';
 import { fetchAvailableParameters, fetchSitesForState } from '../api/usgs.js';
-import { showError } from './stats.js';
 import { addComparisonSeriesRow, refreshAddSeriesBtn } from './series.js';
 
 // ── Naming convention ─────────────────────────────────────────────────────────
@@ -283,9 +282,16 @@ export function initializeEventListeners({ onSaveSettings, onStateSelect, onSite
 
     // Detect params button
     document.getElementById('detectParams').addEventListener('click', () => {
-        const sn = document.getElementById('siteNumber').value.trim();
-        if (sn) detectAvailableParameters(sn);
-        else showError('Please enter a site number first.');
+        const sn    = document.getElementById('siteNumber').value.trim();
+        if (sn) {
+            detectAvailableParameters(sn);
+        } else {
+            // Show validation error at the input (sidebar domain), not in the chart area
+            const input = document.getElementById('siteNumber');
+            input.setCustomValidity('Please enter a site number first.');
+            input.reportValidity();
+            input.addEventListener('input', () => input.setCustomValidity(''), { once: true });
+        }
     });
 
     // Parameter select → hide restore notice, save
