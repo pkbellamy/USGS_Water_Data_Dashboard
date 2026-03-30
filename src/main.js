@@ -21,7 +21,7 @@ import {
 } from './ui/controls.js';
 
 // ── Naming convention ─────────────────────────────────────────────────────────
-// Module-private state variables use the `_` prefix (e.g., _fromMap, _multiMethodData).
+// Module-private state variables use the `_` prefix (e.g., _currentSiteLoc, _multiMethodData).
 // Orchestrator and event-handler functions (fetchData, init, onBrowseMapSelect …)
 // do NOT use `_` because they are named event targets or wired directly via
 // addEventListener. This asymmetry is intentional — use `_` for new state vars,
@@ -32,8 +32,6 @@ let currentData           = null;  // Array of series | null
 let currentPercentileData = null;  // null | false | 'error' | Map<"MM-DD", {P10..P90}>
 let fetchController       = null;  // AbortController for in-flight requests
 let _multiMethodData      = null;  // { apiData, parameterCode, color, methods[] } when multiple measurement methods exist
-let _fromMap              = false; // true when the current site was selected from the browse map
-function _setFromMap(val) { _fromMap = val; }
 let _currentSiteLoc       = null;  // { lat, lon } of the most recently loaded gage, for map centering
 
 // ── Settings helpers ──────────────────────────────────────────────────────────
@@ -45,8 +43,11 @@ function doSaveSettings() {
         startDate:     document.getElementById('startDate').value,
         endDate:       document.getElementById('endDate').value,
         seriesConfig:  getComparisonSeries().slice(),
-        fromMap:       _fromMap,
     });
+}
+
+function _syncBackToMapBar() {
+    document.getElementById('backToMapBar').style.display = _currentSiteLoc ? 'block' : 'none';
 }
 
 // ── Export helpers ────────────────────────────────────────────────────────────
@@ -275,6 +276,7 @@ function _renderLoadedData(parsedSeries, failedSeries, parameterCode, allRequest
         const geo = primaryTs.sourceInfo.geoLocation?.geogLocation;
         if (geo?.latitude && geo?.longitude) {
             _currentSiteLoc = { lat: geo.latitude, lon: geo.longitude };
+            _syncBackToMapBar();
         }
     }
 
@@ -445,11 +447,9 @@ async function onBrowseMapSelect(siteCode) {
     document.getElementById('stateSelect').value  = '';
     document.getElementById('siteSelect').value   = '';
     document.getElementById('siteSelect').disabled = true;
-    _setFromMap(true);
     doSaveSettings();
     await detectAvailableParameters(siteCode);
     fetchData();
-    document.getElementById('backToMapBar').style.display = 'block';
 }
 
 // ── Main panel event wiring ───────────────────────────────────────────────────
@@ -459,13 +459,16 @@ function initMainPanelEvents() {
 
     // Browse map
     document.getElementById('browseMapBtn').addEventListener('click', () => {
-        _setFromMap(false);
         doSaveSettings();
-        clearSavedMapState();  // explicit open always starts fresh at CONUS view
+        clearSavedMapState();
         document.getElementById('backToMapBar').style.display = 'none';
-        openBrowseMap(onBrowseMapSelect, onMapStateSelect, onViewportSites, _currentSiteLoc);
+        openBrowseMap(onBrowseMapSelect, onMapStateSelect, onViewportSites, null);
     });
-    document.getElementById('browseMapClose').addEventListener('click', () => { closeBrowseMap(); clearViewportSiteSelect(); });
+    document.getElementById('browseMapClose').addEventListener('click', () => {
+        closeBrowseMap();
+        clearViewportSiteSelect();
+        _syncBackToMapBar();
+    });
 
     // Back to Map — returns to browse map at the saved position
     document.getElementById('backToMapBtn').addEventListener('click', () => {
@@ -511,7 +514,6 @@ async function init() {
         onSaveSettings:   doSaveSettings,
         onStateSelect:    (state) => zoomBrowseMapToState(state),
         onSiteNumberEdit: () => {
-            _setFromMap(false);
             document.getElementById('backToMapBar').style.display = 'none';
             // onSaveSettings() is called by controls.js immediately after this callback
         },
@@ -547,10 +549,6 @@ async function init() {
             }
         }
 
-        if (saved.fromMap === true) {
-            _setFromMap(true);
-            document.getElementById('backToMapBar').style.display = 'block';
-        }
     }
 
     // Open the browse map as the default landing view

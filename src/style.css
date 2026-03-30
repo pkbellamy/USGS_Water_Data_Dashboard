@@ -1346,7 +1346,7 @@ html, body {
     box-shadow: 0 2px 8px rgba(0,0,0,0.35);
     background: #d4e8f0;   /* shows while tiles load */
     pointer-events: all;
-    cursor: default;
+    cursor: pointer;
 }
 
 .bm-inset-label {
@@ -1363,5 +1363,10 @@ html, body {
     background: rgba(255,255,255,0.82);
     padding: 1px 5px;
     border-radius: 2px;
-    pointer-events: none;
+    pointer-events: all;
+    cursor: pointer;
+}
+.bm-inset-label:hover {
+    background: rgba(255,255,255,0.95);
+    text-decoration: underline;
 }

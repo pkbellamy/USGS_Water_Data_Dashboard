@@ -75,10 +75,6 @@ const ALL_AREA_NAMES = { ...STATE_NAMES, ...EXTRA_NAMES };
 // Minimum zoom level before gage loading begins.
 const MIN_ZOOM_LOAD = 6;
 
-// Inset maps (AK/HI/PR) are visible only at national scale — hidden once the
-// user zooms in to state/regional level where gages start loading.
-const INSET_MAX_ZOOM = 5;  // = MIN_ZOOM_LOAD - 1
-
 // Default CONUS (contiguous US) bounds for initial map view
 const CONUS_BOUNDS = [[24.5, -124.8], [49.4, -66.9]];
 
@@ -154,7 +150,7 @@ export function closeBrowseMap(saveState = false) {
         container.removeEventListener('click', _loadHandler);
         _loadHandler = null;
     }
-    _insetMaps.forEach(({ map, deactivate }) => { deactivate(); map.remove(); });
+    _insetMaps.forEach(({ map }) => { map.remove(); });
     _insetMaps    = [];
     _insetWrapper?.remove();
     _insetWrapper = null;
@@ -249,8 +245,7 @@ function _addMapControls() {
     _addStateControl();
     _addNameFilterControl();
     _addLegend();
-    _createInsets();
-    _updateInsetsVisibility();
+    _updateInsetsVisibility();  // creates insets lazily if viewport contains CONUS
 }
 
 /**
@@ -278,6 +273,8 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
     if (_map) { _map.remove(); _map = null; }
     _loadedStates.clear();
     _pendingStates.clear();
+    _stateFilter = null;
+    _nameFilter  = '';
 
     _loadHandler = (e) => {
         const btn = e.target.closest('[data-load-site]');
@@ -536,8 +533,11 @@ function _highlightState(stateCode) {
 }
 
 function _updateInsetsVisibility() {
-    if (!_insetWrapper || !_map) return;
-    _insetWrapper.classList.toggle('bm-insets-hidden', _map.getZoom() > INSET_MAX_ZOOM);
+    if (!_map) return;
+    const conus = window.L.latLngBounds(CONUS_BOUNDS);
+    const shouldShow = _map.getBounds().contains(conus) && !_stateFilter;
+    if (shouldShow && !_insetWrapper) _createInsets();
+    _insetWrapper?.classList.toggle('bm-insets-hidden', !shouldShow);
 }
 
 // ── AK / HI / PR inset maps ───────────────────────────────────────────────────
@@ -563,6 +563,10 @@ function _createInsets() {
         const labelEl = document.createElement('div');
         labelEl.className = 'bm-inset-label';
         labelEl.textContent = label;
+        labelEl.addEventListener('click', (e) => {
+            e.stopPropagation();
+            zoomBrowseMapToState(code);
+        });
         insetDiv.appendChild(labelEl);
 
         const mapDiv = document.createElement('div');
@@ -591,27 +595,25 @@ function _createInsets() {
 
         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(iMap);
 
-        const iLayer = L.layerGroup();
-        iMap.addLayer(iLayer);
-
         const [s, w, n, e] = STATE_BOUNDS[code];
         iMap.fitBounds([[s, w], [n, e]], { padding: [4, 4] });
 
-        let active = true;
-        _insetMaps.push({ map: iMap, code, deactivate: () => { active = false; } });
+        if (_stateGeoJson) {
+            L.geoJSON(_stateGeoJson, {
+                style: STATE_STYLE_DEFAULT,
+                filter: feature => _getStateCode(feature) === code,
+                onEachFeature(_, layer) {
+                    layer.on({
+                        mouseover(e) { e.target.setStyle(STATE_STYLE_HOVER); },
+                        mouseout(e)  { e.target.setStyle(STATE_STYLE_DEFAULT); },
+                    });
+                },
+            }).addTo(iMap).bringToBack();
+        }
 
-        // Load sites then async color them
-        _fetchSitesWithCoords(code)
-            .then(sites => {
-                if (!active) return;
-                _addSitesToCluster(sites, iLayer, code);
-                return fetchStateConditions(code, sites.map(s => s.code));
-            })
-            .then(condData => {
-                if (!active || !condData) return;
-                _applyConditionColors(condData);
-            })
-            .catch(() => {});
+        iMap.on('click', () => zoomBrowseMapToState(code));
+
+        _insetMaps.push({ map: iMap, code });
     });
 }
 
@@ -645,7 +647,7 @@ function _getVisibleStates() {
 async function _loadVisibleStates() {
     const statusEl = document.getElementById('browseMapStatus');
 
-    if (_map.getZoom() < MIN_ZOOM_LOAD) {
+    if (_map.getZoom() < MIN_ZOOM_LOAD && !_stateFilter) {
         if (statusEl) statusEl.textContent = 'Zoom in to a state to see stream gages.';
         return;
     }
@@ -756,7 +758,7 @@ function _updateStatusBar() {
     // Count markers: total in state (denominator) and matching both filters (numerator)
     let inState = 0, shown = 0;
     for (const [code, entry] of _siteIndex) {
-        if (!entry.marker || !_inFilterState(entry.lat, entry.lon)) continue;
+        if (!entry.marker || !_inFilterState(entry)) continue;
         inState++;
         if (_matchesNameFilter(code, entry)) shown++;
     }
@@ -785,6 +787,7 @@ function _applyStateFilter(stateCode) {
     _stateFilter = stateCode;
     _syncMarkerVisibility();
     _updateStatusBar();
+    _updateInsetsVisibility();
 }
 
 /** Clear state filter, restore markers that pass remaining filters, resume viewport mode. */
@@ -792,6 +795,7 @@ function _clearStateFilter() {
     _stateFilter = null;
     _syncMarkerVisibility();
     _updateStatusBar();
+    _updateInsetsVisibility();
     _scheduleNotifyViewport();
 }
 
@@ -858,13 +862,19 @@ function _addSitesToCluster(sites, targetLayer = null, stateCode = null) {
         }
 
         if (isMain) {
-            // Main map: hover to open shared popup
+            // Main map: hover to open shared popup; click to load site directly
             m.on('mouseover', () => {
                 clearTimeout(_hoverTimer);
                 _showSitePopup(site.code, m);
             });
             m.on('mouseout', () => {
                 _hoverTimer = setTimeout(_closeHoverPopup, 300);
+            });
+            m.on('click', () => {
+                if (!_onSelect) return;
+                const cb = _onSelect;
+                closeBrowseMap(true);
+                cb(site.code);
             });
         } else {
             // Inset maps: click to open popup (insets too small for reliable hover)
