@@ -49,6 +49,28 @@ export function refreshAddSeriesBtn() {
 }
 
 /**
+ * Build the DOM element for a single comparison series row.
+ * Pure DOM construction — no event wiring.
+ * @param {number} idx        — series index (0-based, offset +1 from primary)
+ * @param {string} siteNumber — pre-fill value (may be empty)
+ * @param {string} paramCode  — pre-selected parameter code
+ * @returns {HTMLElement}
+ */
+function _buildRowEl(idx, siteNumber, paramCode) {
+    const color = SERIES_COLORS[(idx + 1) % SERIES_COLORS.length];
+    const row   = document.createElement('div');
+    row.className       = 'comparison-series-row';
+    row.dataset.seriesIdx = idx;
+    row.innerHTML = `
+        <div class="series-color-swatch" style="background:${color};"></div>
+        <input type="text" placeholder="Site #" value="${escapeHtml(siteNumber || '')}"
+               class="series-site-input">
+        <select class="series-param-select">${buildParamOptions(paramCode || '00060')}</select>
+        <button type="button" class="remove-series-btn" title="Remove series">&times;</button>`;
+    return row;
+}
+
+/**
  * Append a new comparison series row to the container.
  * @param {string}   siteNumber        — pre-fill value (may be empty)
  * @param {string}   paramCode         — pre-selected parameter code
@@ -60,19 +82,8 @@ export function addComparisonSeriesRow(siteNumber, paramCode, onSaveSettings) {
 
     comparisonSeries.push({ siteNumber: siteNumber || '', paramCode: paramCode || '00060' });
 
-    const colorIdx = (idx + 1) % SERIES_COLORS.length; // primary = index 0; extras start at index 1
-    const color    = SERIES_COLORS[colorIdx];
-
     const container = document.getElementById('comparisonSeriesContainer');
-    const row       = document.createElement('div');
-    row.className       = 'comparison-series-row';
-    row.dataset.seriesIdx = idx;
-    row.innerHTML = `
-        <div class="series-color-swatch" style="background:${color};"></div>
-        <input type="text" placeholder="Site #" value="${escapeHtml(siteNumber || '')}"
-               class="series-site-input">
-        <select class="series-param-select">${buildParamOptions(paramCode || '00060')}</select>
-        <button type="button" class="remove-series-btn" title="Remove series">&times;</button>`;
+    const row       = _buildRowEl(idx, siteNumber, paramCode);
 
     row.querySelector('.series-site-input').addEventListener('input', e => {
         comparisonSeries[parseInt(row.dataset.seriesIdx, 10)].siteNumber = e.target.value;

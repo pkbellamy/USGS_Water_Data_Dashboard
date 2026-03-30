@@ -1055,17 +1055,17 @@ async function _fetchStateConditions(state, siteCodes) {
         const rdb = parseRdbRows(text);
         if (!rdb) return;
         const { headers: h, rows } = rdb;
-        const si   = h.indexOf('site_no'),   mi   = h.indexOf('month_nu'),
-              di   = h.indexOf('day_nu'),     p10i = h.indexOf('p10_va'),
-              p25i = h.indexOf('p25_va'),     p75i = h.indexOf('p75_va'),
-              p90i = h.indexOf('p90_va');
-        if (si === -1 || mi === -1 || di === -1 || p10i === -1) return;
-        for (const c of rows) {
-            if (parseInt(c[mi], 10) !== month || parseInt(c[di], 10) !== day) continue;
-            const code = c[si]?.trim();
+        const siteNoIdx = h.indexOf('site_no'),   monthIdx = h.indexOf('month_nu'),
+              dayIdx  = h.indexOf('day_nu'),     p10i     = h.indexOf('p10_va'),
+              p25i    = h.indexOf('p25_va'),     p75i     = h.indexOf('p75_va'),
+              p90i    = h.indexOf('p90_va');
+        if (siteNoIdx === -1 || monthIdx === -1 || dayIdx === -1 || p10i === -1) return;
+        for (const cols of rows) {
+            if (parseInt(cols[monthIdx], 10) !== month || parseInt(cols[dayIdx], 10) !== day) continue;
+            const code = cols[siteNoIdx]?.trim();
             if (!code) continue;
-            const p10 = parseFloat(c[p10i]), p25 = parseFloat(c[p25i]),
-                  p75 = parseFloat(c[p75i]), p90 = parseFloat(c[p90i]);
+            const p10 = parseFloat(cols[p10i]), p25 = parseFloat(cols[p25i]),
+                  p75 = parseFloat(cols[p75i]), p90 = parseFloat(cols[p90i]);
             // p75 and p90 may be blank for sites with limited historical record;
             // require only p10 and p25. NaN values stored for p75/p90 are handled
             // safely — JS comparisons with NaN return false, so those thresholds

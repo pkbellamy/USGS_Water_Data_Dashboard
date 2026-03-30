@@ -1,9 +1,15 @@
 import { toMonthDay } from './format.js';
 
 /**
- * Determine the trend direction of a data series.
+ * Determine the trend direction of a data series using a rolling-window approach.
  * Compares the mean of the most recent 10% of points against the prior 10%.
  * Returns { direction, arrow, cssClass }.
+ *
+ * NOTE — design intent: this function expects a longer series (≥10 points) and uses a
+ * 5% relative threshold over a 10%-window sample. The browse map (_parseIV in
+ * browseMap.js) uses a different two-point delta with a 2%/0.05 absolute threshold
+ * because only two readings are available in the short BROWSE_MAP_PERIOD window.
+ * Both implementations are intentionally divergent.
  */
 export function calculateTrend(data) {
     if (data.length < 10) return { direction: 'Steady', arrow: '→', cssClass: 'trend-steady' };
