@@ -9,6 +9,8 @@ import { STATE_NAMES, getParamLabel, USGS_MISSING } from '../constants.js';
 import { fetchSitesForState } from '../api/usgs.js';
 import { parseRdbRows } from '../utils/parse.js';
 import { classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
+import { fetchStateConditions } from './browseMapConditions.js';
+import { buildLoadingPopup, buildConditionsPopup, runSearch } from './browseMapPopup.js';
 
 // ── State bounding boxes [minLat, minLon, maxLat, maxLon] ────────────────────
 const STATE_BOUNDS = {
@@ -80,9 +82,6 @@ const INSET_MAX_ZOOM = 5;  // = MIN_ZOOM_LOAD - 1
 // Default CONUS (contiguous US) bounds for initial map view
 const CONUS_BOUNDS = [[24.5, -124.8], [49.4, -66.9]];
 
-// IV data lookback window for browse-map condition fetches (ISO 8601 duration)
-const BROWSE_MAP_PERIOD = 'PT3H';
-
 // ── Condition color scheme (matches USGS National Water Dashboard) ────────────
 // Each entry: { fill, border } CSS color strings for circleMarker styling.
 const CONDITION_COLORS = {
@@ -94,13 +93,6 @@ const CONDITION_COLORS = {
     'not-flowing': { fill: '#B8860B', border: '#8B6508' },  // gold        value ≤ 0
     'not-ranked':  { fill: '#EEEEEE', border: '#888888' },  // white       no stats
     'no-data':     { fill: '#BBBBBB', border: '#888888' },  // gray        no IV data
-};
-
-// Labels for special conditions not covered by CONDITION_DISPLAY
-const CONDITION_LABELS = {
-    'not-flowing': 'Not flowing',
-    'not-ranked':  'Not ranked',
-    'no-data':     'Recent data unavailable',
 };
 
 // Short labels + percentile ranges used in the map legend
@@ -212,6 +204,55 @@ export function zoomBrowseMapToState(stateCode) {
     _applyStateFilter(stateCode);
 }
 
+/** Set the initial map view from saved state, localStorage, gage location, or CONUS defaults. */
+function _restoreMapPosition(initialCenter) {
+    let _lsMapState = null;
+    try {
+        const raw = localStorage.getItem('usgs_map_state');
+        if (raw) _lsMapState = JSON.parse(raw);
+    } catch (_) { /* corrupt entry — ignore */ }
+
+    if (_savedMapState) {
+        _map.setView(_savedMapState.center, _savedMapState.zoom);
+    } else if (
+        typeof _lsMapState?.center?.lat === 'number' && isFinite(_lsMapState.center.lat) &&
+        typeof _lsMapState?.center?.lng === 'number' && isFinite(_lsMapState.center.lng) &&
+        typeof _lsMapState?.zoom        === 'number' && isFinite(_lsMapState.zoom)
+    ) {
+        _map.setView(_lsMapState.center, _lsMapState.zoom);
+    } else if (initialCenter) {
+        _map.setView([initialCenter.lat, initialCenter.lon], 10);
+    } else {
+        _map.fitBounds(CONUS_BOUNDS, { padding: [10, 10] });
+    }
+    _map.invalidateSize();
+}
+
+/** Add tile layer, plain/cluster layer groups, and state GeoJSON polygons to the map. */
+function _setupMapLayers() {
+    const L = window.L;
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    }).addTo(_map);
+
+    _plainLayer   = L.layerGroup();
+    _clusterGroup = L.markerClusterGroup({ chunkedLoading: true });
+    _isClustering = false;
+    _map.addLayer(_plainLayer);   // default: individual markers, no clustering
+    _addStateGeoLayer();          // state boundary polygons — added then sent to back
+}
+
+/** Add all custom controls (search, state zoom, name filter, legend, insets). */
+function _addMapControls() {
+    _addSearchControl();
+    _addStateControl();
+    _addNameFilterControl();
+    _addLegend();
+    _createInsets();
+    _updateInsetsVisibility();
+}
+
 /**
  * @param {Function}        onSelect
  * @param {Function}        [onMapStateSelect]
@@ -258,49 +299,11 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
 
     await _loadStateGeoJson();
 
-    const L = window.L;
-    _map = L.map('browseMapContainer', { zoomControl: true, attributionControl: true });
+    _map = window.L.map('browseMapContainer', { zoomControl: true, attributionControl: true });
 
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    }).addTo(_map);
-
-    _plainLayer   = L.layerGroup();
-    _clusterGroup = L.markerClusterGroup({ chunkedLoading: true });
-    _isClustering = false;
-    _map.addLayer(_plainLayer);   // default: individual markers, no clustering
-    _addStateGeoLayer();          // state boundary polygons — added then sent to back
-
-    // Restore previous position, or center on current gage, or show CONUS
-    let _lsMapState = null;
-    try {
-        const raw = localStorage.getItem('usgs_map_state');
-        if (raw) _lsMapState = JSON.parse(raw);
-    } catch (_) { /* corrupt entry — ignore */ }
-
-    if (_savedMapState) {
-        _map.setView(_savedMapState.center, _savedMapState.zoom);
-    } else if (
-        typeof _lsMapState?.center?.lat === 'number' && isFinite(_lsMapState.center.lat) &&
-        typeof _lsMapState?.center?.lng === 'number' && isFinite(_lsMapState.center.lng) &&
-        typeof _lsMapState?.zoom        === 'number' && isFinite(_lsMapState.zoom)
-    ) {
-        _map.setView(_lsMapState.center, _lsMapState.zoom);
-    } else if (initialCenter) {
-        _map.setView([initialCenter.lat, initialCenter.lon], 10);
-    } else {
-        _map.fitBounds(CONUS_BOUNDS, { padding: [10, 10] });
-    }
-    _map.invalidateSize();
-
-    _addSearchControl();
-    _addStateControl();
-    _addNameFilterControl();
-    _addLegend();
-    _createInsets();
-
-    _updateInsetsVisibility();
+    _setupMapLayers();
+    _restoreMapPosition(initialCenter);
+    _addMapControls();
 
     _map.on('moveend', _loadVisibleStates);
     _map.on('zoomend', _updateInsetsVisibility);
@@ -325,8 +328,8 @@ function _addSearchControl() {
 
             const input = div.querySelector('.bm-search-input');
             const btn   = div.querySelector('.bm-search-btn');
-            btn.onclick     = () => _runSearch(input, btn);
-            input.onkeydown = (e) => { if (e.key === 'Enter') _runSearch(input, btn); };
+            btn.onclick     = () => runSearch(input, btn, _map);
+            input.onkeydown = (e) => { if (e.key === 'Enter') runSearch(input, btn, _map); };
             return div;
         },
     });
@@ -602,7 +605,7 @@ function _createInsets() {
             .then(sites => {
                 if (!active) return;
                 _addSitesToCluster(sites, iLayer);
-                return _fetchStateConditions(code, sites.map(s => s.code));
+                return fetchStateConditions(code, sites.map(s => s.code));
             })
             .then(condData => {
                 if (!active || !condData) return;
@@ -689,7 +692,7 @@ async function _loadVisibleStates() {
     results.forEach(r => {
         if (r.status !== 'fulfilled' || r.value.sites.length === 0) return;
         const { code, sites } = r.value;
-        _fetchStateConditions(code, sites.map(s => s.code))
+        fetchStateConditions(code, sites.map(s => s.code))
             .then(condData => _applyConditionColors(condData))
             .catch(() => {});
     });
@@ -866,8 +869,8 @@ function _addSitesToCluster(sites, targetLayer = null) {
             m.bindPopup(() => {
                 const e = _siteIndex.get(site.code);
                 return e?.condition != null
-                    ? _conditionsPopupHtml(site.code, e)
-                    : _loadingPopupHtml(site);
+                    ? buildConditionsPopup(site.code, e)
+                    : buildLoadingPopup(site);
             }, { minWidth: 210, maxWidth: 300 });
         }
 
@@ -889,8 +892,8 @@ function _showSitePopup(siteCode, marker) {
     if (!_map) return;
     const entry = _siteIndex.get(siteCode);
     const html  = entry?.condition != null
-        ? _conditionsPopupHtml(siteCode, entry)
-        : _loadingPopupHtml({ code: siteCode, name: entry?.name ?? siteCode });
+        ? buildConditionsPopup(siteCode, entry)
+        : buildLoadingPopup({ code: siteCode, name: entry?.name ?? siteCode });
 
     const L = window.L;
     if (!_activePopup) {
@@ -920,197 +923,7 @@ function _closeHoverPopup() {
     _activePopup = null;
 }
 
-// ── Popup HTML builders ───────────────────────────────────────────────────────
-
-function _loadingPopupHtml(site) {
-    return `<div class="bm-popup">
-        <div class="bm-popup-name">${escapeHtml(site.name)}</div>
-        <div class="bm-popup-code">USGS ${escapeHtml(site.code)}</div>
-        <div class="bm-popup-body">
-            <div class="bm-popup-loading">Loading conditions…</div>
-        </div>
-        <button class="bm-popup-load-btn" data-load-site="${escapeHtml(site.code)}">Load Full Data →</button>
-    </div>`;
-}
-
-function _conditionsPopupHtml(siteCode, entry) {
-    const condLabel  = CONDITION_DISPLAY[entry.condition]?.tooltip ?? CONDITION_LABELS[entry.condition] ?? 'Data unavailable';
-    const trendLabel = { rising: 'Rising', steady: 'Remaining steady', falling: 'Falling' }[entry.trend];
-
-    let bodyHtml;
-    if (entry.condition === 'no-data') {
-        bodyHtml = `<div class="bm-popup-no-data">Recent data unavailable</div>`;
-    } else {
-        const valueStr = entry.value != null
-            ? `${entry.value % 1 === 0 ? entry.value : entry.value.toFixed(2)} ${escapeHtml(entry.unit ?? '')}`
-            : '—';
-        const timeStr  = entry.dateTime ? ` @ ${_formatPopupTime(entry.dateTime)}` : '';
-        const relTime  = entry.dateTime ? formatRelativeTime(new Date(entry.dateTime)) : '';
-        const paramLabel = getParamLabel(entry.paramCode);
-        bodyHtml =
-            `<div class="bm-popup-param">${escapeHtml(paramLabel)}, ${escapeHtml(entry.unit ?? '')}</div>` +
-            `<div class="bm-popup-value-line">${escapeHtml(valueStr)}${escapeHtml(timeStr)}</div>` +
-            (relTime  ? `<div class="bm-popup-time">${escapeHtml(relTime)}</div>` : '') +
-            `<div class="bm-popup-condition">${escapeHtml(condLabel)}</div>` +
-            (trendLabel ? `<div class="bm-popup-trend">${escapeHtml(trendLabel)}</div>` : '');
-    }
-
-    return `<div class="bm-popup">
-        <div class="bm-popup-name">${escapeHtml(entry.name)}</div>
-        <div class="bm-popup-code">USGS ${escapeHtml(siteCode)}</div>
-        <div class="bm-popup-body">${bodyHtml}</div>
-        <button class="bm-popup-load-btn" data-load-site="${escapeHtml(siteCode)}">Load Full Data →</button>
-    </div>`;
-}
-
 // ── Data fetchers ─────────────────────────────────────────────────────────────
-
-/**
- * Batch-fetch current discharge conditions + today's daily percentile stats
- * for all sites in a state. Returns a Map<siteCode, conditionData>.
- * Both fetches are fire-and-forget tolerant — errors produce 'no-data' entries.
- */
-async function _fetchStateConditions(state, siteCodes) {
-    const now = new Date();
-
-    const ivBySite   = new Map();  // siteCode → { value, unit, dateTime, trend, paramCode }
-    const statsBySite = new Map(); // siteCode → { P10, P25, P75, P90 } (discharge only)
-
-    /** Parse a USGS IV JSON timeSeries array into ivBySite; discharge wins over gage height. */
-    const _parseIV = (timeSeries, paramCode) => {
-        for (const ts of timeSeries) {
-            const code = ts.sourceInfo.siteCode[0].value;
-            // Never overwrite confirmed discharge data with gage height
-            if (paramCode === '00065' && ivBySite.has(code)) continue;
-            const vals = ts.values[0]?.value ?? [];
-            let latestGood = null, priorGood = null;
-            for (let i = vals.length - 1; i >= 0; i--) {
-                const v = vals[i];
-                if (v.value !== null && parseFloat(v.value) !== USGS_MISSING) {
-                    if (!latestGood) latestGood = v;
-                    else            { priorGood = v; break; }
-                }
-            }
-            if (!latestGood) continue;
-            const latestVal = parseFloat(latestGood.value);
-            let trend = 'steady';
-            if (priorGood) {
-                const delta = latestVal - parseFloat(priorGood.value);
-                // Two-point delta (latest vs immediately prior reading) over the short BROWSE_MAP_PERIOD
-                // window. Uses 2% relative / 0.05 absolute threshold — more sensitive than
-                // the 5% / 10-point window in utils/stats.js, where a longer series is expected.
-                const thresh = Math.max(Math.abs(latestVal) * 0.02, 0.05);
-                if (delta > thresh)       trend = 'rising';
-                else if (delta < -thresh) trend = 'falling';
-            }
-            ivBySite.set(code, {
-                value: latestVal, unit: ts.variable.unit.unitCode,
-                paramCode, dateTime: latestGood.dateTime, trend,
-            });
-        }
-    };
-
-    // 1a. State-wide discharge fetch (00060) — fast batch, covers most sites
-    try {
-        const url = `https://waterservices.usgs.gov/nwis/iv/?format=json` +
-            `&stateCd=${encodeURIComponent(state)}&siteStatus=active` +
-            `&siteTypeCd=ST,ST-CA,ST-DCH,ST-TS&period=${BROWSE_MAP_PERIOD}&parameterCd=00060`;
-        const resp = await fetch(url);
-        if (resp.ok) _parseIV((await resp.json()).value?.timeSeries ?? [], '00060');
-    } catch (_) { /* markers stay no-data */ }
-
-    // 1b. Per-site fallback for sites missed by the state-wide query, batched ≤100
-    const BATCH = 100;
-    const _fetchIVBatch = async (codes, paramCode) => {
-        const promises = [];
-        for (let i = 0; i < codes.length; i += BATCH) {
-            const chunk = codes.slice(i, i + BATCH);
-            promises.push(
-                fetch(`https://waterservices.usgs.gov/nwis/iv/?format=json` +
-                    `&sites=${chunk.join(',')}&period=${BROWSE_MAP_PERIOD}&parameterCd=${paramCode}`)
-                    .then(r => r.ok ? r.json() : null)
-                    .then(data => { if (data) _parseIV(data.value?.timeSeries ?? [], paramCode); })
-                    .catch(() => { /* chunk failed; those sites stay no-data */ })
-            );
-        }
-        await Promise.allSettled(promises);
-    };
-
-    const missing = siteCodes.filter(c => !ivBySite.has(c));
-    if (missing.length > 0) {
-        // First try discharge per-site — catches sites filtered out of the state-wide query
-        await _fetchIVBatch(missing, '00060');
-        // Then gage height for sites still without any data
-        const noData = missing.filter(c => !ivBySite.has(c));
-        if (noData.length > 0) await _fetchIVBatch(noData, '00065');
-    }
-
-    // 2. Daily percentile stats for discharge sites.
-    //    Stats API: max 10 sites/request, no stateCd, no date params.
-    //    Returns all 365 calendar-day rows; filter client-side to today's month/day.
-    const month = now.getMonth() + 1;
-    const day   = now.getDate();
-
-    const _parseStats = (text) => {
-        const rdb = parseRdbRows(text);
-        if (!rdb) return;
-        const { headers: h, rows } = rdb;
-        const siteNoIdx = h.indexOf('site_no'),   monthIdx = h.indexOf('month_nu'),
-              dayIdx  = h.indexOf('day_nu'),     p10i     = h.indexOf('p10_va'),
-              p25i    = h.indexOf('p25_va'),     p75i     = h.indexOf('p75_va'),
-              p90i    = h.indexOf('p90_va');
-        if (siteNoIdx === -1 || monthIdx === -1 || dayIdx === -1 || p10i === -1) return;
-        for (const cols of rows) {
-            if (parseInt(cols[monthIdx], 10) !== month || parseInt(cols[dayIdx], 10) !== day) continue;
-            const code = cols[siteNoIdx]?.trim();
-            if (!code) continue;
-            const p10 = parseFloat(cols[p10i]), p25 = parseFloat(cols[p25i]),
-                  p75 = parseFloat(cols[p75i]), p90 = parseFloat(cols[p90i]);
-            // p75 and p90 may be blank for sites with limited historical record;
-            // require only p10 and p25. NaN values stored for p75/p90 are handled
-            // safely — JS comparisons with NaN return false, so those thresholds
-            // are skipped gracefully rather than misclassifying the site as not-ranked.
-            if (!isNaN(p10) && !isNaN(p25))
-                statsBySite.set(code, { P10: p10, P25: p25, P75: p75, P90: p90 });
-        }
-    };
-
-    const STATS_BATCH = 10;
-    const dischargeSites = [...ivBySite.entries()]
-        .filter(([, v]) => v.paramCode === '00060')
-        .map(([k]) => k);
-    const statsChunks = [];
-    for (let i = 0; i < dischargeSites.length; i += STATS_BATCH)
-        statsChunks.push(dischargeSites.slice(i, i + STATS_BATCH));
-    await Promise.allSettled(statsChunks.map(async chunk => {
-        try {
-            const url = `https://waterservices.usgs.gov/nwis/stat/?format=rdb` +
-                `&sites=${chunk.join(',')}&statReportType=daily` +
-                `&statTypeCd=P10,P25,P75,P90&parameterCd=00060`;
-            const resp = await fetch(url);
-            if (resp.ok) _parseStats(await resp.text());
-        } catch (_) { /* chunk degrades to not-ranked */ }
-    }));
-
-    // 3. Merge IV + stats → condition classification
-    const out = new Map();
-    for (const code of siteCodes) {
-        const iv    = ivBySite.get(code);
-        // Stats are only available for discharge (00060); gage-height sites get not-ranked
-        const stats = (iv?.paramCode === '00060') ? statsBySite.get(code) : undefined;
-        if (!iv) { out.set(code, { condition: 'no-data' }); continue; }
-
-        const condition = iv.value <= 0
-            ? 'not-flowing'
-            : (classifyCondition(iv.value, stats) ?? 'not-ranked');
-
-        out.set(code, {
-            condition, trend: iv.trend, value: iv.value,
-            unit: iv.unit, paramCode: iv.paramCode, dateTime: iv.dateTime,
-        });
-    }
-    return out;
-}
 
 /**
  * Write condition data from _fetchStateConditions into _siteIndex and
@@ -1133,60 +946,3 @@ async function _fetchSitesWithCoords(state) {
     return sites.filter(s => !isNaN(s.lat) && !isNaN(s.lon));
 }
 
-// ── Utility helpers ───────────────────────────────────────────────────────────
-
-/**
- * Format an ISO 8601 datetime string (as returned by USGS IV API) to
- * "HH:MM TZ" for display in the popup.
- * e.g. "2026-03-26T21:45:00.000-04:00"  →  "21:45 EDT"
- */
-function _formatPopupTime(isoStr) {
-    const timePart   = isoStr.match(/T(\d{2}):(\d{2})/);
-    const offsetPart = isoStr.match(/([+-]\d{2}:\d{2})$/);
-    if (!timePart) return isoStr;
-
-    const TZ_MAP = {
-        '-04:00': 'EDT', '-05:00': 'EST',
-        '-06:00': 'CST', '-07:00': 'MST',
-        '-08:00': 'PST', '-09:00': 'AKST', '-10:00': 'HST',
-        '+00:00': 'UTC',
-    };
-    const tz = offsetPart ? (TZ_MAP[offsetPart[1]] ?? offsetPart[1]) : '';
-    return `${timePart[1]}:${timePart[2]}${tz ? ' ' + tz : ''}`;
-}
-
-async function _runSearch(input, btn) {
-    if (btn.disabled) return;
-    const statusEl = document.getElementById('browseMapStatus');
-    const query    = input.value.trim();
-    if (!query || !_map) return;
-
-    btn.disabled    = true;
-    btn.textContent = 'Searching…';
-    if (statusEl) statusEl.textContent = `Searching for "${query}"…`;
-
-    try {
-        const result = await _geocode(query);
-        const bb = result.boundingbox;
-        if (!Array.isArray(bb) || bb.length < 4) throw new Error('Geocoder returned unexpected result format');
-        const [s, n, w, e] = bb.map(parseFloat);
-        if ([s, n, w, e].some(v => !isFinite(v))) throw new Error('Geocoder returned invalid coordinates');
-        _map.fitBounds([[s, w], [n, e]], { maxZoom: 12, padding: [16, 16] });
-        if (statusEl) statusEl.textContent = `Showing: ${result.display_name}`;
-    } catch (err) {
-        if (statusEl) statusEl.textContent = `Search: ${err.message}`;
-    } finally {
-        btn.disabled    = false;
-        btn.textContent = 'Search';
-    }
-}
-
-async function _geocode(query) {
-    const url = 'https://nominatim.openstreetmap.org/search?' +
-        `format=json&limit=1&countrycodes=us&q=${encodeURIComponent(query)}`;
-    const resp = await fetch(url, { headers: { 'Accept': 'application/json' } });
-    if (!resp.ok) throw new Error(`Geocoder error (HTTP ${resp.status})`);
-    const results = await resp.json();
-    if (!results.length) throw new Error(`No results found for "${query}"`);
-    return results[0];
-}
