@@ -1371,6 +1371,86 @@ html, body {
     text-decoration: underline;
 }
 
+/* ─── Watchlist — list management bar ───────────────────────────────────────── */
+.watchlist-list-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 10px;
+    border-bottom: 1px solid #dde3ed;
+    background: #f8fafc;
+    flex-shrink: 0;
+}
+.watchlist-list-bar--empty {
+    justify-content: center;
+    padding: 10px;
+}
+
+.watchlist-list-select {
+    flex: 1;
+    min-width: 0;
+    font-family: inherit;
+    font-size: 0.82em;
+    border: 1px solid #dde3ed;
+    border-radius: 3px;
+    padding: 4px 6px;
+    background: #ffffff;
+    color: #1a1a2e;
+    cursor: pointer;
+}
+.watchlist-list-select:focus { outline: 2px solid #4682b4; outline-offset: 1px; }
+
+.watchlist-list-btn {
+    background: #ffffff;
+    border: 1px solid #dde3ed;
+    border-radius: 3px;
+    color: #64748b;
+    cursor: pointer;
+    font-size: 0.82em;
+    font-family: inherit;
+    padding: 4px 7px;
+    line-height: 1;
+    flex-shrink: 0;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.watchlist-rename-btn:hover {
+    background: #eff6ff;
+    border-color: #4682b4;
+    color: #4682b4;
+}
+.watchlist-delete-btn:hover {
+    background: #fef2f2;
+    border-color: #fca5a5;
+    color: #dc2626;
+}
+
+.watchlist-new-list-btn {
+    background: #1a1a2e;
+    border: 1px solid #1a1a2e;
+    border-radius: 3px;
+    color: #ffffff;
+    cursor: pointer;
+    font-size: 0.78em;
+    font-family: inherit;
+    padding: 4px 8px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background 0.15s;
+}
+.watchlist-new-list-btn:hover { background: #2d3e5a; border-color: #2d3e5a; }
+
+.watchlist-count {
+    font-size: 0.72em;
+    color: #94a3b8;
+    text-align: right;
+    padding: 5px 14px 8px;
+    border-top: 1px solid #f0f4f8;
+}
+.watchlist-count--full {
+    color: #b45309;
+    font-weight: 500;
+}
+
 /* ─── Watchlist — sidebar header button ─────────────────────────────────────── */
 .watchlist-header-btn {
     background: none;

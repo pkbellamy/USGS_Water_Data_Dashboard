@@ -1,5 +1,5 @@
 import { loadSettings, saveSettings } from './api/storage.js';
-import { loadWatchlist, addWatchlistEntry, removeWatchlistEntry, isInWatchlist } from './api/watchlist.js';
+import { loadWatchlistData, addEntryToActiveList, removeEntry, isInActiveList } from './api/watchlist.js';
 import { fetchSiteTimeSeries, fetchPercentileStats } from './api/usgs.js';
 import { parseSeriesFromResponse } from './utils/parse.js';
 import { SERIES_COLORS, FETCH_TIMEOUT_MS, getParamName, getParamUnit } from './constants.js';
@@ -552,17 +552,36 @@ function initMainPanelEvents() {
         const { siteId, paramCd } = e.target.dataset;
         if (!siteId || !paramCd || !currentData) return;
         const primary = currentData[0];
-        if (isInWatchlist(siteId, paramCd)) {
-            const entry = loadWatchlist().find(en => en.siteId === siteId && en.paramCd === paramCd);
-            if (entry) removeWatchlistEntry(entry.id);
+
+        if (isInActiveList(siteId, paramCd)) {
+            // Remove from active list
+            const data  = loadWatchlistData();
+            const list  = data.lists.find(l => l.id === data.activeListId);
+            const entry = list?.entries.find(en => en.siteId === siteId && en.paramCd === paramCd);
+            if (entry) removeEntry(list.id, entry.id);
         } else {
-            addWatchlistEntry({
+            // Add to active list
+            const { result } = addEntryToActiveList({
                 siteId,
                 siteLabel:  primary.siteName,
                 paramCd,
                 paramLabel: getParamName(paramCd),
             });
+            // If the list is full, give brief visual feedback on the star button
+            if (result === 'max_entries') {
+                const star = document.getElementById('watchlistStar');
+                if (star) {
+                    star.textContent = 'Full';
+                    star.disabled = true;
+                    setTimeout(() => {
+                        star.textContent = '☆';
+                        star.disabled = false;
+                    }, 2000);
+                }
+                return;
+            }
         }
+
         updateWatchlistStar(siteId, paramCd);
         refreshWatchlistDrawer();  // keep drawer in sync if it's open
     });

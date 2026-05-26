@@ -1,5 +1,14 @@
 import { WATCHLIST_KEY } from '../constants.js';
 
+// ── Constants ─────────────────────────────────────────────────────────────────
+
+/** Maximum number of entries permitted in a single list. */
+export const MAX_LIST_ENTRIES = 20;
+
+const DEFAULT_LIST_NAME = 'My Watchlist';
+
+// ── Type definitions ──────────────────────────────────────────────────────────
+
 /**
  * @typedef {object} WatchlistEntry
  * @property {string} id         — unique identifier (crypto.randomUUID)
@@ -10,80 +19,213 @@ import { WATCHLIST_KEY } from '../constants.js';
  * @property {number} addedAt    — Date.now() at time of addition
  */
 
-// ── Storage helpers ───────────────────────────────────────────────────────────
-// These two functions are the only places that touch localStorage.
-// To migrate to a backend API, replace loadWatchlist / saveWatchlist
-// with async fetch calls and update callers accordingly.
+/**
+ * @typedef {object} WatchlistList
+ * @property {string}           id        — unique identifier
+ * @property {string}           name      — user-defined list name
+ * @property {number}           createdAt — Date.now() at creation
+ * @property {WatchlistEntry[]} entries   — max MAX_LIST_ENTRIES items
+ */
 
 /**
- * Load the watchlist from localStorage.
- * Returns [] on absent, corrupt, or non-array values — never throws.
- * @returns {WatchlistEntry[]}
+ * @typedef {object} WatchlistData
+ * @property {number}          version      — schema version (2)
+ * @property {string|null}     activeListId — id of the currently selected list
+ * @property {WatchlistList[]} lists
  */
-export function loadWatchlist() {
+
+// ── Storage helpers ───────────────────────────────────────────────────────────
+// _saveWatchlistData / loadWatchlistData are the only places that touch localStorage.
+// To migrate to a backend API, replace these two functions with async fetch calls
+// and update callers accordingly.
+
+function _emptyData() {
+    return { version: 2, activeListId: null, lists: [] };
+}
+
+/**
+ * Load watchlist data from localStorage.
+ * Automatically migrates v1 (flat array) to v2.
+ * Never throws — returns empty data on any parse error.
+ * @returns {WatchlistData}
+ */
+export function loadWatchlistData() {
     try {
         const raw    = localStorage.getItem(WATCHLIST_KEY);
-        const parsed = raw ? JSON.parse(raw) : [];
-        return Array.isArray(parsed) ? parsed : [];
+        if (!raw) return _emptyData();
+        const parsed = JSON.parse(raw);
+
+        // ── v1 migration: old format was a plain array of entries ──────────────
+        if (Array.isArray(parsed)) {
+            const list = {
+                id:        _generateId(),
+                name:      DEFAULT_LIST_NAME,
+                createdAt: Date.now(),
+                entries:   parsed.slice(0, MAX_LIST_ENTRIES),
+            };
+            const data = { version: 2, activeListId: list.id, lists: [list] };
+            _saveWatchlistData(data);   // persist the migrated format
+            return data;
+        }
+
+        if (parsed?.version === 2 && Array.isArray(parsed.lists)) return parsed;
+        return _emptyData();
     } catch {
-        return [];
+        return _emptyData();
     }
 }
 
 /**
- * Persist the watchlist to localStorage.
+ * Persist watchlist data to localStorage.
  * Fails silently (private browsing or quota exceeded).
- * @param {WatchlistEntry[]} entries
+ * @param {WatchlistData} data
  */
-export function saveWatchlist(entries) {
+function _saveWatchlistData(data) {
     try {
-        localStorage.setItem(WATCHLIST_KEY, JSON.stringify(entries));
+        localStorage.setItem(WATCHLIST_KEY, JSON.stringify(data));
     } catch {
         // localStorage unavailable — fail silently
     }
 }
 
-// ── Entry helpers ─────────────────────────────────────────────────────────────
+// ── ID generator ──────────────────────────────────────────────────────────────
 
-/** Generate a unique ID, preferring crypto.randomUUID where available. */
 function _generateId() {
     return typeof crypto?.randomUUID === 'function'
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+// ── List accessors ────────────────────────────────────────────────────────────
+
 /**
- * Add a site+parameter pair to the watchlist.
- * No-ops silently if the exact siteId+paramCd combination already exists.
- * @param {{ siteId: string, siteLabel: string, paramCd: string, paramLabel: string }} entry
- * @returns {WatchlistEntry[]} the updated watchlist
+ * Return the active list, or null if no lists exist or activeListId is unset.
+ * @returns {WatchlistList|null}
  */
-export function addWatchlistEntry({ siteId, siteLabel, paramCd, paramLabel }) {
-    const entries = loadWatchlist();
-    if (entries.some(e => e.siteId === siteId && e.paramCd === paramCd)) return entries;
-    entries.push({ id: _generateId(), siteId, siteLabel, paramCd, paramLabel, addedAt: Date.now() });
-    saveWatchlist(entries);
-    return entries;
+export function getActiveList() {
+    const data = loadWatchlistData();
+    return data.lists.find(l => l.id === data.activeListId) ?? null;
 }
 
 /**
- * Remove an entry by its unique id.
- * No-ops if the id is not found.
- * @param {string} id
- * @returns {WatchlistEntry[]} the updated watchlist
- */
-export function removeWatchlistEntry(id) {
-    const entries = loadWatchlist().filter(e => e.id !== id);
-    saveWatchlist(entries);
-    return entries;
-}
-
-/**
- * Return true if the given siteId+paramCd pair exists in the watchlist.
+ * Return true if the active list contains the given siteId+paramCd pair.
+ * Returns false when there is no active list.
  * @param {string} siteId
  * @param {string} paramCd
  * @returns {boolean}
  */
-export function isInWatchlist(siteId, paramCd) {
-    return loadWatchlist().some(e => e.siteId === siteId && e.paramCd === paramCd);
+export function isInActiveList(siteId, paramCd) {
+    const list = getActiveList();
+    return list ? list.entries.some(e => e.siteId === siteId && e.paramCd === paramCd) : false;
+}
+
+// ── List management ───────────────────────────────────────────────────────────
+
+/**
+ * Create a new named list and set it as the active list.
+ * @param {string} name — trimmed to DEFAULT_LIST_NAME if blank
+ * @returns {WatchlistData} updated data
+ */
+export function createList(name) {
+    const data = loadWatchlistData();
+    const list = {
+        id:        _generateId(),
+        name:      name?.trim() || DEFAULT_LIST_NAME,
+        createdAt: Date.now(),
+        entries:   [],
+    };
+    data.lists.push(list);
+    data.activeListId = list.id;
+    _saveWatchlistData(data);
+    return data;
+}
+
+/**
+ * Rename an existing list. No-ops if listId is not found.
+ * @param {string} listId
+ * @param {string} newName — trimmed; unchanged if blank
+ * @returns {WatchlistData} updated data
+ */
+export function renameList(listId, newName) {
+    const data = loadWatchlistData();
+    const list = data.lists.find(l => l.id === listId);
+    if (list && newName?.trim()) list.name = newName.trim();
+    _saveWatchlistData(data);
+    return data;
+}
+
+/**
+ * Delete a list by id.
+ * If the deleted list was active, the active list is set to the first remaining
+ * list, or null if no lists remain.
+ * No-ops if listId is not found.
+ * @param {string} listId
+ * @returns {WatchlistData} updated data
+ */
+export function deleteList(listId) {
+    const data = loadWatchlistData();
+    data.lists = data.lists.filter(l => l.id !== listId);
+    if (data.activeListId === listId) {
+        data.activeListId = data.lists[0]?.id ?? null;
+    }
+    _saveWatchlistData(data);
+    return data;
+}
+
+/**
+ * Set the active list. No-ops if listId does not correspond to an existing list.
+ * @param {string} listId
+ * @returns {WatchlistData} updated data
+ */
+export function setActiveList(listId) {
+    const data = loadWatchlistData();
+    if (data.lists.some(l => l.id === listId)) data.activeListId = listId;
+    _saveWatchlistData(data);
+    return data;
+}
+
+// ── Entry management ──────────────────────────────────────────────────────────
+
+/**
+ * Add a site+parameter entry to the active list.
+ * Auto-creates a default list if none exists.
+ * @param {{ siteId: string, siteLabel: string, paramCd: string, paramLabel: string }} entry
+ * @returns {{ result: 'ok'|'max_entries'|'duplicate', data: WatchlistData }}
+ */
+export function addEntryToActiveList({ siteId, siteLabel, paramCd, paramLabel }) {
+    const data = loadWatchlistData();
+    let list = data.lists.find(l => l.id === data.activeListId);
+
+    // Auto-create a default list when none exists
+    if (!list) {
+        list = { id: _generateId(), name: DEFAULT_LIST_NAME, createdAt: Date.now(), entries: [] };
+        data.lists.push(list);
+        data.activeListId = list.id;
+    }
+
+    if (list.entries.some(e => e.siteId === siteId && e.paramCd === paramCd)) {
+        return { result: 'duplicate', data };
+    }
+    if (list.entries.length >= MAX_LIST_ENTRIES) {
+        return { result: 'max_entries', data };
+    }
+
+    list.entries.push({ id: _generateId(), siteId, siteLabel, paramCd, paramLabel, addedAt: Date.now() });
+    _saveWatchlistData(data);
+    return { result: 'ok', data };
+}
+
+/**
+ * Remove an entry from a specific list.
+ * No-ops if either id is not found.
+ * @param {string} listId
+ * @param {string} entryId
+ * @returns {WatchlistData} updated data
+ */
+export function removeEntry(listId, entryId) {
+    const data = loadWatchlistData();
+    const list = data.lists.find(l => l.id === listId);
+    if (list) list.entries = list.entries.filter(e => e.id !== entryId);
+    _saveWatchlistData(data);
+    return data;
 }

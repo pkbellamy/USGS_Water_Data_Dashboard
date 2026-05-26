@@ -1,4 +1,14 @@
-import { loadWatchlist, removeWatchlistEntry, isInWatchlist } from '../api/watchlist.js';
+import {
+    MAX_LIST_ENTRIES,
+    loadWatchlistData,
+    getActiveList,
+    isInActiveList,
+    createList,
+    renameList,
+    deleteList,
+    setActiveList,
+    removeEntry,
+} from '../api/watchlist.js';
 import { escapeHtml } from '../utils/format.js';
 
 // ── Module state ───────────────────────────────────────────────────────────────
@@ -10,8 +20,8 @@ let _onCompare = null;  // (siteId, paramCd) → void
 /**
  * Initialize the watchlist drawer. Call once from main.js::init().
  * @param {{ onLoad: Function, onCompare: Function }} callbacks
- *   onLoad(siteId, paramCd)    — load a watchlist entry as the primary series
- *   onCompare(siteId, paramCd) — append a watchlist entry as a comparison series
+ *   onLoad(siteId, paramCd)    — load an entry as the primary series
+ *   onCompare(siteId, paramCd) — append an entry as a comparison series
  */
 export function initWatchlistDrawer({ onLoad, onCompare }) {
     _onLoad    = onLoad;
@@ -21,29 +31,47 @@ export function initWatchlistDrawer({ onLoad, onCompare }) {
     document.getElementById('watchlistDrawerClose').addEventListener('click', closeWatchlistDrawer);
     document.getElementById('watchlistBackdrop').addEventListener('click', closeWatchlistDrawer);
 
-    // Event delegation on the drawer body — handles Load, Compare, Remove buttons
-    document.getElementById('watchlistDrawerBody').addEventListener('click', e => {
+    const body = document.getElementById('watchlistDrawerBody');
+
+    // Click delegation — handles all button actions in the drawer
+    body.addEventListener('click', e => {
         const btn = e.target.closest('button[data-action]');
         if (!btn) return;
-        const { action, entryId, siteId, paramCd } = btn.dataset;
+        const { action, listId, entryId, siteId, paramCd } = btn.dataset;
 
-        if (action === 'load') {
+        if (action === 'create-list') {
+            _promptCreateList();
+
+        } else if (action === 'rename-list') {
+            _promptRenameList(listId, btn.dataset.listName);
+
+        } else if (action === 'delete-list') {
+            _confirmDeleteList(listId, btn.dataset.listName);
+
+        } else if (action === 'load') {
             _onLoad?.(siteId, paramCd);
 
         } else if (action === 'compare') {
             _onCompare?.(siteId, paramCd);
 
         } else if (action === 'remove') {
-            removeWatchlistEntry(entryId);
+            removeEntry(listId, entryId);
             refreshWatchlistDrawer();
-            _syncBadge();
         }
     });
 
-    _syncBadge();  // show count at startup if watchlist is non-empty
+    // Change delegation — handles the list selector dropdown
+    body.addEventListener('change', e => {
+        if (e.target.id === 'watchlistListSelect') {
+            setActiveList(e.target.value);
+            refreshWatchlistDrawer();
+        }
+    });
+
+    _syncBadge();  // show count at startup if lists are non-empty
 }
 
-/** Open the watchlist drawer, re-rendering entries first. */
+/** Open the watchlist drawer, re-rendering content first. */
 export function openWatchlistDrawer() {
     refreshWatchlistDrawer();
     const drawer   = document.getElementById('watchlistDrawer');
@@ -51,7 +79,7 @@ export function openWatchlistDrawer() {
     drawer.removeAttribute('hidden');
     backdrop.removeAttribute('hidden');
     drawer.setAttribute('aria-hidden', 'false');
-    // Defer adding .open so the transition plays (hidden→visible must settle first)
+    // Defer adding .open so the CSS transition plays (hidden→visible must settle first)
     requestAnimationFrame(() => drawer.classList.add('open'));
 }
 
@@ -67,22 +95,104 @@ export function closeWatchlistDrawer() {
     }, { once: true });
 }
 
-/** Re-render the drawer body from the current watchlist state. */
+/** Re-render the full drawer body from the current watchlist state. */
 export function refreshWatchlistDrawer() {
-    const entries = loadWatchlist();
-    const body    = document.getElementById('watchlistDrawerBody');
+    const body = document.getElementById('watchlistDrawerBody');
     if (!body) return;
 
-    if (entries.length === 0) {
-        body.innerHTML = `
-            <div class="watchlist-empty">
-                <p>No saved sites yet.</p>
-                <p>Load a site and click ☆ next to<br>"Station Information" to save it.</p>
+    const data       = loadWatchlistData();
+    const activeList = data.lists.find(l => l.id === data.activeListId) ?? null;
+
+    body.innerHTML = _renderListBar(data, activeList) + _renderEntries(data, activeList);
+    _syncBadge();
+}
+
+/**
+ * Update the ☆/★ star button state based on whether the given site+param
+ * is in the active list. Shows the button (removes `hidden`) if needed.
+ * @param {string} siteId
+ * @param {string} paramCd
+ */
+export function updateWatchlistStar(siteId, paramCd) {
+    const btn = document.getElementById('watchlistStar');
+    if (!btn) return;
+    const saved = isInActiveList(siteId, paramCd);
+    btn.textContent = saved ? '★' : '☆';
+    btn.classList.toggle('watchlist-star--saved', saved);
+    btn.title = saved ? 'Remove from active list' : 'Save to active list';
+    btn.dataset.siteId  = siteId;
+    btn.dataset.paramCd = paramCd;
+    btn.removeAttribute('hidden');
+}
+
+// ── Rendering helpers ─────────────────────────────────────────────────────────
+
+/** Render the list management bar (selector + rename + delete + new). */
+function _renderListBar(data, activeList) {
+    if (data.lists.length === 0) {
+        // No lists yet — only show the Create button
+        return `
+            <div class="watchlist-list-bar watchlist-list-bar--empty">
+                <button type="button" class="watchlist-new-list-btn" data-action="create-list">
+                    + New List
+                </button>
             </div>`;
-        return;
     }
 
-    body.innerHTML = entries.map(e => `
+    const options = data.lists.map(l => `
+        <option value="${escapeHtml(l.id)}"${l.id === data.activeListId ? ' selected' : ''}>
+            ${escapeHtml(l.name)}
+        </option>`).join('');
+
+    const listId   = activeList?.id   ?? '';
+    const listName = activeList?.name ?? '';
+
+    return `
+        <div class="watchlist-list-bar">
+            <select id="watchlistListSelect" class="watchlist-list-select" title="Switch list">
+                ${options}
+            </select>
+            <button type="button" class="watchlist-list-btn watchlist-rename-btn"
+                    data-action="rename-list"
+                    data-list-id="${escapeHtml(listId)}"
+                    data-list-name="${escapeHtml(listName)}"
+                    title="Rename this list">✎</button>
+            <button type="button" class="watchlist-list-btn watchlist-delete-btn"
+                    data-action="delete-list"
+                    data-list-id="${escapeHtml(listId)}"
+                    data-list-name="${escapeHtml(listName)}"
+                    title="Delete this list">✕</button>
+            <button type="button" class="watchlist-new-list-btn" data-action="create-list"
+                    title="Create a new list">+ New</button>
+        </div>`;
+}
+
+/** Render the entries section for the active list (or an empty/no-list state). */
+function _renderEntries(data, activeList) {
+    if (data.lists.length === 0) {
+        return `
+            <div class="watchlist-empty">
+                <p>No lists yet.</p>
+                <p>Click <strong>+ New List</strong> to create one,<br>
+                   then load a site and click ☆ to save it.</p>
+            </div>`;
+    }
+
+    if (!activeList || activeList.entries.length === 0) {
+        return `
+            <div class="watchlist-empty">
+                <p>This list is empty.</p>
+                <p>Load a site and click ☆ next to<br>
+                   "Station Information" to save it here.</p>
+            </div>`;
+    }
+
+    const count    = activeList.entries.length;
+    const listId   = escapeHtml(activeList.id);
+    const isFull   = count >= MAX_LIST_ENTRIES;
+    const countCls = isFull ? 'watchlist-count watchlist-count--full' : 'watchlist-count';
+
+    const rows = activeList.entries.map(e => `
         <div class="watchlist-entry">
             <div class="watchlist-entry-info">
                 <div class="watchlist-site-label" title="${escapeHtml(e.siteLabel)}">${escapeHtml(e.siteLabel)}</div>
@@ -102,38 +212,47 @@ export function refreshWatchlistDrawer() {
                         title="Add as comparison series">+ Compare</button>
                 <button type="button" class="watchlist-action-btn watchlist-remove-btn"
                         data-action="remove"
+                        data-list-id="${listId}"
                         data-entry-id="${escapeHtml(e.id)}"
-                        title="Remove from watchlist">&#x2715;</button>
+                        title="Remove from list">&#x2715;</button>
             </div>
         </div>`).join('');
 
-    _syncBadge();
+    return rows + `<div class="${countCls}">${count} / ${MAX_LIST_ENTRIES} sites</div>`;
 }
 
-/**
- * Update the ☆/★ star button state based on whether the given site+param
- * is currently in the watchlist. Shows the button if it was hidden.
- * @param {string} siteId
- * @param {string} paramCd
- */
-export function updateWatchlistStar(siteId, paramCd) {
-    const btn = document.getElementById('watchlistStar');
-    if (!btn) return;
-    const saved = isInWatchlist(siteId, paramCd);
-    btn.textContent = saved ? '★' : '☆';
-    btn.classList.toggle('watchlist-star--saved', saved);
-    btn.title = saved ? 'Remove from watchlist' : 'Save to watchlist';
-    btn.dataset.siteId  = siteId;
-    btn.dataset.paramCd = paramCd;
-    btn.removeAttribute('hidden');
+// ── List management actions ───────────────────────────────────────────────────
+
+function _promptCreateList() {
+    // prompt() is intentionally used here for simplicity.
+    // Replace with an inline input field for a more polished experience.
+    const name = window.prompt('Name for new list:');
+    if (name === null) return;  // cancelled
+    createList(name);
+    refreshWatchlistDrawer();
 }
 
-// ── Private helpers ────────────────────────────────────────────────────────────
+function _promptRenameList(listId, currentName) {
+    const name = window.prompt('Rename list:', currentName);
+    if (name === null) return;  // cancelled
+    renameList(listId, name);
+    refreshWatchlistDrawer();
+}
 
-/** Update the badge count on the sidebar header button. */
+function _confirmDeleteList(listId, listName) {
+    // confirm() is intentionally used here for safety on a destructive action.
+    if (!window.confirm(`Delete list "${listName}" and all its sites?`)) return;
+    deleteList(listId);
+    refreshWatchlistDrawer();
+}
+
+// ── Badge helpers ─────────────────────────────────────────────────────────────
+
+/** Update the count badge on the sidebar header watchlist button. */
 function _syncBadge() {
     const badge = document.getElementById('watchlistBadge');
     if (!badge) return;
-    const count = loadWatchlist().length;
-    badge.textContent = count > 0 ? String(count) : '';
+    // Show total entries across all lists
+    const total = loadWatchlistData().lists.reduce((sum, l) => sum + l.entries.length, 0);
+    badge.textContent = total > 0 ? String(total) : '';
 }

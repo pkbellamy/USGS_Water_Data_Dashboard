@@ -24,188 +24,427 @@ afterEach(() => {
 
 // Import AFTER stubbing so the module sees the stubbed global
 const {
-    loadWatchlist,
-    saveWatchlist,
-    addWatchlistEntry,
-    removeWatchlistEntry,
-    isInWatchlist,
+    MAX_LIST_ENTRIES,
+    loadWatchlistData,
+    getActiveList,
+    isInActiveList,
+    createList,
+    renameList,
+    deleteList,
+    setActiveList,
+    addEntryToActiveList,
+    removeEntry,
 } = await import('../src/api/watchlist.js');
 
-// ─── loadWatchlist ────────────────────────────────────────────────────────────
+// ── loadWatchlistData ─────────────────────────────────────────────────────────
 
-describe('loadWatchlist', () => {
-    it('returns [] when localStorage is empty', () => {
-        expect(loadWatchlist()).toEqual([]);
+describe('loadWatchlistData', () => {
+    it('returns empty data when localStorage is empty', () => {
+        const data = loadWatchlistData();
+        expect(data.version).toBe(2);
+        expect(data.activeListId).toBeNull();
+        expect(data.lists).toEqual([]);
     });
 
-    it('returns [] when stored JSON is malformed', () => {
-        ls.setItem('usgs_watchlist', '{not valid json');
-        expect(loadWatchlist()).toEqual([]);
+    it('returns empty data when stored JSON is malformed', () => {
+        ls.setItem('usgs_watchlist', '{bad json');
+        expect(loadWatchlistData().lists).toEqual([]);
     });
 
-    it('returns [] when stored value is a plain object (not an array)', () => {
-        ls.setItem('usgs_watchlist', JSON.stringify({ siteId: '01333000' }));
-        expect(loadWatchlist()).toEqual([]);
-    });
-
-    it('returns [] when stored value is a primitive', () => {
+    it('returns empty data when stored value is a primitive', () => {
         ls.setItem('usgs_watchlist', JSON.stringify(42));
-        expect(loadWatchlist()).toEqual([]);
+        expect(loadWatchlistData().lists).toEqual([]);
     });
 
-    it('returns [] when stored value is null JSON', () => {
-        ls.setItem('usgs_watchlist', 'null');
-        expect(loadWatchlist()).toEqual([]);
+    it('returns empty data when stored value is a plain object without version:2', () => {
+        ls.setItem('usgs_watchlist', JSON.stringify({ foo: 'bar' }));
+        expect(loadWatchlistData().lists).toEqual([]);
     });
 
-    it('returns the stored array when valid', () => {
-        const entries = [
-            { id: 'abc', siteId: '01333000', siteLabel: 'Test Site', paramCd: '00060', paramLabel: 'Streamflow', addedAt: 0 },
+    it('returns stored v2 data when valid', () => {
+        const stored = {
+            version: 2,
+            activeListId: 'abc',
+            lists: [{ id: 'abc', name: 'Test', createdAt: 0, entries: [] }],
+        };
+        ls.setItem('usgs_watchlist', JSON.stringify(stored));
+        expect(loadWatchlistData()).toEqual(stored);
+    });
+
+    // ── v1 migration ────────────────────────────────────────────────────────────
+
+    it('migrates a v1 flat array to v2 format', () => {
+        const v1 = [
+            { id: 'e1', siteId: '01333000', siteLabel: 'Site A', paramCd: '00060', paramLabel: 'Flow', addedAt: 0 },
         ];
-        ls.setItem('usgs_watchlist', JSON.stringify(entries));
-        expect(loadWatchlist()).toEqual(entries);
+        ls.setItem('usgs_watchlist', JSON.stringify(v1));
+        const data = loadWatchlistData();
+        expect(data.version).toBe(2);
+        expect(data.lists).toHaveLength(1);
+        expect(data.lists[0].name).toBe('My Watchlist');
+        expect(data.lists[0].entries).toHaveLength(1);
+        expect(data.lists[0].entries[0].siteId).toBe('01333000');
+        expect(data.activeListId).toBe(data.lists[0].id);
+    });
+
+    it('persists the migrated v2 data back to localStorage', () => {
+        ls.setItem('usgs_watchlist', JSON.stringify([]));
+        loadWatchlistData();
+        const reparsed = JSON.parse(ls.getItem('usgs_watchlist'));
+        expect(reparsed.version).toBe(2);
+    });
+
+    it('caps v1 migration at MAX_LIST_ENTRIES entries', () => {
+        const v1 = Array.from({ length: MAX_LIST_ENTRIES + 5 }, (_, i) => ({
+            id: `e${i}`, siteId: `0${i}`, siteLabel: `S${i}`, paramCd: '00060', paramLabel: 'Flow', addedAt: i,
+        }));
+        ls.setItem('usgs_watchlist', JSON.stringify(v1));
+        const data = loadWatchlistData();
+        expect(data.lists[0].entries).toHaveLength(MAX_LIST_ENTRIES);
     });
 });
 
-// ─── saveWatchlist ────────────────────────────────────────────────────────────
+// ── MAX_LIST_ENTRIES constant ─────────────────────────────────────────────────
 
-describe('saveWatchlist', () => {
-    it('persists entries that loadWatchlist can retrieve', () => {
-        const entries = [
-            { id: 'x1', siteId: '01333000', siteLabel: 'Test', paramCd: '00060', paramLabel: 'Streamflow', addedAt: 0 },
-        ];
-        saveWatchlist(entries);
-        expect(loadWatchlist()).toEqual(entries);
-    });
-
-    it('fails silently when localStorage.setItem throws', () => {
-        vi.spyOn(ls, 'setItem').mockImplementation(() => {
-            throw new Error('QuotaExceededError');
-        });
-        expect(() => saveWatchlist([])).not.toThrow();
+describe('MAX_LIST_ENTRIES', () => {
+    it('equals 20', () => {
+        expect(MAX_LIST_ENTRIES).toBe(20);
     });
 });
 
-// ─── addWatchlistEntry ────────────────────────────────────────────────────────
+// ── createList ────────────────────────────────────────────────────────────────
 
-describe('addWatchlistEntry', () => {
-    it('adds an entry and returns the updated list', () => {
-        const result = addWatchlistEntry({
+describe('createList', () => {
+    it('creates a list with the given name', () => {
+        const data = createList('Pacific Northwest');
+        expect(data.lists).toHaveLength(1);
+        expect(data.lists[0].name).toBe('Pacific Northwest');
+    });
+
+    it('sets the new list as active', () => {
+        const data = createList('Flood Watch');
+        expect(data.activeListId).toBe(data.lists[0].id);
+    });
+
+    it('assigns a unique id and a createdAt timestamp', () => {
+        const data = createList('A');
+        expect(data.lists[0].id).toBeTruthy();
+        expect(typeof data.lists[0].createdAt).toBe('number');
+    });
+
+    it('initialises with empty entries', () => {
+        const data = createList('A');
+        expect(data.lists[0].entries).toEqual([]);
+    });
+
+    it('defaults name to "My Watchlist" when blank', () => {
+        const data = createList('');
+        expect(data.lists[0].name).toBe('My Watchlist');
+    });
+
+    it('defaults name to "My Watchlist" when whitespace only', () => {
+        const data = createList('   ');
+        expect(data.lists[0].name).toBe('My Watchlist');
+    });
+
+    it('creates multiple lists without collision', () => {
+        createList('A');
+        const data = createList('B');
+        expect(data.lists).toHaveLength(2);
+        expect(data.lists[0].id).not.toBe(data.lists[1].id);
+    });
+
+    it('sets the most recently created list as active', () => {
+        createList('A');
+        const data = createList('B');
+        expect(data.activeListId).toBe(data.lists[1].id);
+    });
+});
+
+// ── renameList ────────────────────────────────────────────────────────────────
+
+describe('renameList', () => {
+    it('renames an existing list', () => {
+        const created = createList('Old Name');
+        const id = created.lists[0].id;
+        const data = renameList(id, 'New Name');
+        expect(data.lists[0].name).toBe('New Name');
+    });
+
+    it('trims whitespace from the new name', () => {
+        const created = createList('A');
+        const id = created.lists[0].id;
+        const data = renameList(id, '  Trimmed  ');
+        expect(data.lists[0].name).toBe('Trimmed');
+    });
+
+    it('does not rename when new name is blank', () => {
+        const created = createList('Keep This');
+        const id = created.lists[0].id;
+        const data = renameList(id, '');
+        expect(data.lists[0].name).toBe('Keep This');
+    });
+
+    it('no-ops silently when listId is not found', () => {
+        createList('A');
+        const data = renameList('unknown-id', 'New');
+        expect(data.lists[0].name).toBe('A');
+    });
+});
+
+// ── deleteList ────────────────────────────────────────────────────────────────
+
+describe('deleteList', () => {
+    it('removes the list from the lists array', () => {
+        const created = createList('To Delete');
+        const id = created.lists[0].id;
+        const data = deleteList(id);
+        expect(data.lists).toHaveLength(0);
+    });
+
+    it('sets activeListId to null when the only list is deleted', () => {
+        const created = createList('Only');
+        const data = deleteList(created.lists[0].id);
+        expect(data.activeListId).toBeNull();
+    });
+
+    it('sets activeListId to the first remaining list when the active list is deleted', () => {
+        createList('First');
+        const second = createList('Second');  // active after creation
+        const firstId = loadWatchlistData().lists[0].id;
+        const data = deleteList(second.lists[1].id);
+        expect(data.activeListId).toBe(firstId);
+    });
+
+    it('preserves activeListId when a non-active list is deleted', () => {
+        createList('First');
+        const second = createList('Second');  // becomes active
+        const activeId = second.activeListId;
+        const firstId  = loadWatchlistData().lists[0].id;
+        const data = deleteList(firstId);
+        expect(data.activeListId).toBe(activeId);
+    });
+
+    it('no-ops silently when listId is not found', () => {
+        createList('A');
+        const data = deleteList('no-such-id');
+        expect(data.lists).toHaveLength(1);
+    });
+});
+
+// ── setActiveList ─────────────────────────────────────────────────────────────
+
+describe('setActiveList', () => {
+    it('sets the active list to an existing list', () => {
+        const d1 = createList('First');
+        createList('Second');  // becomes active
+        const firstId = d1.lists[0].id;
+        const data = setActiveList(firstId);
+        expect(data.activeListId).toBe(firstId);
+    });
+
+    it('no-ops when listId does not exist', () => {
+        createList('Only');
+        const before = loadWatchlistData().activeListId;
+        const data   = setActiveList('non-existent');
+        expect(data.activeListId).toBe(before);
+    });
+});
+
+// ── getActiveList ─────────────────────────────────────────────────────────────
+
+describe('getActiveList', () => {
+    it('returns null when no lists exist', () => {
+        expect(getActiveList()).toBeNull();
+    });
+
+    it('returns the active list', () => {
+        createList('Mine');
+        const list = getActiveList();
+        expect(list).not.toBeNull();
+        expect(list.name).toBe('Mine');
+    });
+
+    it('returns the correct list after switching', () => {
+        const d1 = createList('First');
+        createList('Second');
+        setActiveList(d1.lists[0].id);
+        expect(getActiveList().name).toBe('First');
+    });
+});
+
+// ── addEntryToActiveList ──────────────────────────────────────────────────────
+
+describe('addEntryToActiveList', () => {
+    it('returns result "ok" and adds entry to the active list', () => {
+        createList('Test');
+        const { result, data } = addEntryToActiveList({
             siteId: '01333000', siteLabel: 'Green River', paramCd: '00060', paramLabel: 'Streamflow',
         });
-        expect(result).toHaveLength(1);
-        expect(result[0].siteId).toBe('01333000');
-        expect(result[0].paramCd).toBe('00060');
-        expect(result[0].siteLabel).toBe('Green River');
-        expect(result[0].paramLabel).toBe('Streamflow');
+        expect(result).toBe('ok');
+        expect(data.lists[0].entries).toHaveLength(1);
+        expect(data.lists[0].entries[0].siteId).toBe('01333000');
     });
 
-    it('assigns a unique id to each entry', () => {
-        addWatchlistEntry({ siteId: '01333000', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow' });
-        addWatchlistEntry({ siteId: '02345678', siteLabel: 'B', paramCd: '00065', paramLabel: 'Height' });
-        const entries = loadWatchlist();
-        expect(entries[0].id).toBeTruthy();
-        expect(entries[1].id).toBeTruthy();
-        expect(entries[0].id).not.toBe(entries[1].id);
+    it('auto-creates a default list when none exists', () => {
+        const { result, data } = addEntryToActiveList({
+            siteId: '01333000', siteLabel: 'G', paramCd: '00060', paramLabel: 'Flow',
+        });
+        expect(result).toBe('ok');
+        expect(data.lists).toHaveLength(1);
+        expect(data.lists[0].name).toBe('My Watchlist');
+        expect(data.activeListId).toBe(data.lists[0].id);
+    });
+
+    it('returns result "duplicate" and does not add when siteId+paramCd already exists', () => {
+        createList('Test');
+        addEntryToActiveList({ siteId: '01333000', siteLabel: 'G', paramCd: '00060', paramLabel: 'Flow' });
+        const { result, data } = addEntryToActiveList({
+            siteId: '01333000', siteLabel: 'G', paramCd: '00060', paramLabel: 'Flow',
+        });
+        expect(result).toBe('duplicate');
+        expect(data.lists[0].entries).toHaveLength(1);
+    });
+
+    it('returns result "max_entries" when the list is full', () => {
+        createList('Full');
+        for (let i = 0; i < MAX_LIST_ENTRIES; i++) {
+            addEntryToActiveList({ siteId: `0${i}`, siteLabel: `S${i}`, paramCd: '00060', paramLabel: 'Flow' });
+        }
+        const { result } = addEntryToActiveList({
+            siteId: '99999999', siteLabel: 'Extra', paramCd: '00060', paramLabel: 'Flow',
+        });
+        expect(result).toBe('max_entries');
+    });
+
+    it('does not add the entry when max_entries is reached', () => {
+        createList('Full');
+        for (let i = 0; i < MAX_LIST_ENTRIES; i++) {
+            addEntryToActiveList({ siteId: `0${i}`, siteLabel: `S${i}`, paramCd: '00060', paramLabel: 'Flow' });
+        }
+        addEntryToActiveList({ siteId: '99999999', siteLabel: 'Extra', paramCd: '00060', paramLabel: 'Flow' });
+        expect(getActiveList().entries).toHaveLength(MAX_LIST_ENTRIES);
+    });
+
+    it('allows same site+param in different lists', () => {
+        const d1 = createList('List 1');
+        addEntryToActiveList({ siteId: '01333000', siteLabel: 'G', paramCd: '00060', paramLabel: 'Flow' });
+        createList('List 2');
+        const { result } = addEntryToActiveList({
+            siteId: '01333000', siteLabel: 'G', paramCd: '00060', paramLabel: 'Flow',
+        });
+        expect(result).toBe('ok');
+        // Both lists each have one entry
+        const stored = loadWatchlistData();
+        expect(stored.lists[0].entries).toHaveLength(1);
+        expect(stored.lists[1].entries).toHaveLength(1);
     });
 
     it('records addedAt as a number', () => {
+        createList('T');
         const before = Date.now();
-        addWatchlistEntry({ siteId: '01333000', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow' });
+        addEntryToActiveList({ siteId: '01333000', siteLabel: 'G', paramCd: '00060', paramLabel: 'Flow' });
         const after = Date.now();
-        const { addedAt } = loadWatchlist()[0];
+        const { addedAt } = getActiveList().entries[0];
         expect(typeof addedAt).toBe('number');
         expect(addedAt).toBeGreaterThanOrEqual(before);
         expect(addedAt).toBeLessThanOrEqual(after);
     });
 
-    it('does not duplicate an identical siteId+paramCd pair', () => {
-        addWatchlistEntry({ siteId: '01333000', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow' });
-        const result = addWatchlistEntry({ siteId: '01333000', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow' });
-        expect(result).toHaveLength(1);
-    });
-
-    it('allows the same site with a different parameter', () => {
-        addWatchlistEntry({ siteId: '01333000', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow' });
-        const result = addWatchlistEntry({ siteId: '01333000', siteLabel: 'A', paramCd: '00065', paramLabel: 'Height' });
-        expect(result).toHaveLength(2);
-    });
-
-    it('allows the same parameter at a different site', () => {
-        addWatchlistEntry({ siteId: '01333000', siteLabel: 'Site A', paramCd: '00060', paramLabel: 'Flow' });
-        const result = addWatchlistEntry({ siteId: '09876543', siteLabel: 'Site B', paramCd: '00060', paramLabel: 'Flow' });
-        expect(result).toHaveLength(2);
-    });
-
-    it('persists the entry to localStorage', () => {
-        addWatchlistEntry({ siteId: '01333000', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow' });
-        expect(loadWatchlist()).toHaveLength(1);
+    it('assigns unique ids to each entry', () => {
+        createList('T');
+        addEntryToActiveList({ siteId: '01333000', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow' });
+        addEntryToActiveList({ siteId: '09876543', siteLabel: 'B', paramCd: '00065', paramLabel: 'Height' });
+        const entries = getActiveList().entries;
+        expect(entries[0].id).not.toBe(entries[1].id);
     });
 });
 
-// ─── removeWatchlistEntry ─────────────────────────────────────────────────────
+// ── removeEntry ───────────────────────────────────────────────────────────────
 
-describe('removeWatchlistEntry', () => {
-    it('removes an entry by id', () => {
-        addWatchlistEntry({ siteId: '01333000', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow' });
-        const id = loadWatchlist()[0].id;
-        const result = removeWatchlistEntry(id);
-        expect(result).toHaveLength(0);
+describe('removeEntry', () => {
+    it('removes the entry from the specified list', () => {
+        createList('T');
+        addEntryToActiveList({ siteId: '01333000', siteLabel: 'G', paramCd: '00060', paramLabel: 'Flow' });
+        const { id: listId, entries } = getActiveList();
+        const entryId = entries[0].id;
+        removeEntry(listId, entryId);
+        expect(getActiveList().entries).toHaveLength(0);
     });
 
     it('persists the removal to localStorage', () => {
-        addWatchlistEntry({ siteId: '01333000', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow' });
-        const id = loadWatchlist()[0].id;
-        removeWatchlistEntry(id);
-        expect(loadWatchlist()).toHaveLength(0);
+        createList('T');
+        addEntryToActiveList({ siteId: '01333000', siteLabel: 'G', paramCd: '00060', paramLabel: 'Flow' });
+        const list = getActiveList();
+        removeEntry(list.id, list.entries[0].id);
+        expect(loadWatchlistData().lists[0].entries).toHaveLength(0);
     });
 
     it('only removes the matching entry when multiple exist', () => {
-        addWatchlistEntry({ siteId: '01333000', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow' });
-        addWatchlistEntry({ siteId: '09876543', siteLabel: 'B', paramCd: '00065', paramLabel: 'Height' });
-        const id = loadWatchlist()[0].id;
-        const result = removeWatchlistEntry(id);
-        expect(result).toHaveLength(1);
-        expect(result[0].siteId).toBe('09876543');
+        createList('T');
+        addEntryToActiveList({ siteId: '01333000', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow' });
+        addEntryToActiveList({ siteId: '09876543', siteLabel: 'B', paramCd: '00065', paramLabel: 'Height' });
+        const list = getActiveList();
+        removeEntry(list.id, list.entries[0].id);
+        expect(getActiveList().entries).toHaveLength(1);
+        expect(getActiveList().entries[0].siteId).toBe('09876543');
     });
 
-    it('no-ops silently when id is not found', () => {
-        addWatchlistEntry({ siteId: '01333000', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow' });
-        const result = removeWatchlistEntry('no-such-id');
-        expect(result).toHaveLength(1);
+    it('no-ops silently when entryId is not found', () => {
+        createList('T');
+        addEntryToActiveList({ siteId: '01333000', siteLabel: 'G', paramCd: '00060', paramLabel: 'Flow' });
+        const list = getActiveList();
+        removeEntry(list.id, 'no-such-entry');
+        expect(getActiveList().entries).toHaveLength(1);
     });
 
-    it('returns [] when called on an empty watchlist', () => {
-        expect(removeWatchlistEntry('anything')).toEqual([]);
+    it('no-ops silently when listId is not found', () => {
+        createList('T');
+        addEntryToActiveList({ siteId: '01333000', siteLabel: 'G', paramCd: '00060', paramLabel: 'Flow' });
+        removeEntry('no-such-list', 'any-entry-id');
+        expect(getActiveList().entries).toHaveLength(1);
     });
 });
 
-// ─── isInWatchlist ────────────────────────────────────────────────────────────
+// ── isInActiveList ────────────────────────────────────────────────────────────
 
-describe('isInWatchlist', () => {
-    it('returns false when the watchlist is empty', () => {
-        expect(isInWatchlist('01333000', '00060')).toBe(false);
+describe('isInActiveList', () => {
+    it('returns false when no lists exist', () => {
+        expect(isInActiveList('01333000', '00060')).toBe(false);
     });
 
-    it('returns true when the exact siteId+paramCd pair exists', () => {
-        addWatchlistEntry({ siteId: '01333000', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow' });
-        expect(isInWatchlist('01333000', '00060')).toBe(true);
+    it('returns true when the exact siteId+paramCd pair is in the active list', () => {
+        createList('T');
+        addEntryToActiveList({ siteId: '01333000', siteLabel: 'G', paramCd: '00060', paramLabel: 'Flow' });
+        expect(isInActiveList('01333000', '00060')).toBe(true);
     });
 
     it('returns false when site matches but param differs', () => {
-        addWatchlistEntry({ siteId: '01333000', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow' });
-        expect(isInWatchlist('01333000', '00065')).toBe(false);
+        createList('T');
+        addEntryToActiveList({ siteId: '01333000', siteLabel: 'G', paramCd: '00060', paramLabel: 'Flow' });
+        expect(isInActiveList('01333000', '00065')).toBe(false);
     });
 
     it('returns false when param matches but site differs', () => {
-        addWatchlistEntry({ siteId: '01333000', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow' });
-        expect(isInWatchlist('09876543', '00060')).toBe(false);
+        createList('T');
+        addEntryToActiveList({ siteId: '01333000', siteLabel: 'G', paramCd: '00060', paramLabel: 'Flow' });
+        expect(isInActiveList('09876543', '00060')).toBe(false);
+    });
+
+    it('reflects the active list after switching', () => {
+        const d1 = createList('List 1');
+        addEntryToActiveList({ siteId: '01333000', siteLabel: 'G', paramCd: '00060', paramLabel: 'Flow' });
+        createList('List 2');  // becomes active — entry not here
+        expect(isInActiveList('01333000', '00060')).toBe(false);
+        setActiveList(d1.lists[0].id);
+        expect(isInActiveList('01333000', '00060')).toBe(true);
     });
 
     it('returns false after the entry has been removed', () => {
-        addWatchlistEntry({ siteId: '01333000', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow' });
-        const id = loadWatchlist()[0].id;
-        removeWatchlistEntry(id);
-        expect(isInWatchlist('01333000', '00060')).toBe(false);
+        createList('T');
+        addEntryToActiveList({ siteId: '01333000', siteLabel: 'G', paramCd: '00060', paramLabel: 'Flow' });
+        const list = getActiveList();
+        removeEntry(list.id, list.entries[0].id);
+        expect(isInActiveList('01333000', '00060')).toBe(false);
     });
 });
