@@ -15,6 +15,9 @@
         <aside id="sidebar">
             <div id="sidebar-header">
                 <span id="sidebar-title">USGS Water Data</span>
+                <button id="watchlistBtn" type="button" class="watchlist-header-btn" title="My Watchlist" aria-label="Open watchlist">
+                    ☆ <span id="watchlistBadge"></span>
+                </button>
                 <button id="sidebar-collapse-btn" title="Collapse sidebar" aria-label="Collapse sidebar">&#x2039;</button>
             </div>
             <div id="sidebar-content">
@@ -108,7 +111,11 @@
 
             <!-- Site info panel -->
             <div id="siteInfo" class="info-panel" style="display:none;">
-                <h2>Station Information</h2>
+                <div class="site-info-header-row">
+                    <h2>Station Information</h2>
+                    <button id="watchlistStar" type="button" class="watchlist-star"
+                            title="Save to watchlist" aria-label="Save to watchlist" hidden>☆</button>
+                </div>
                 <div id="siteInfoGrid" class="info-grid"></div>
             </div>
 
@@ -150,5 +157,16 @@
     </noscript>
 
     <script type="module" src="/src/main.js"></script>
+
+    <!-- Watchlist drawer (rendered outside #app so it overlays everything) -->
+    <div id="watchlistDrawer" class="watchlist-drawer" aria-hidden="true" hidden>
+        <div class="watchlist-drawer-header">
+            <span class="watchlist-drawer-title">My Watchlist</span>
+            <button id="watchlistDrawerClose" type="button" class="watchlist-drawer-close"
+                    aria-label="Close watchlist">&#x2715;</button>
+        </div>
+        <div id="watchlistDrawerBody" class="watchlist-drawer-body"></div>
+    </div>
+    <div id="watchlistBackdrop" class="watchlist-backdrop" hidden></div>
 </body>
 </html>

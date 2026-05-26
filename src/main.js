@@ -1,4 +1,5 @@
 import { loadSettings, saveSettings } from './api/storage.js';
+import { loadWatchlist, addWatchlistEntry, removeWatchlistEntry, isInWatchlist } from './api/watchlist.js';
 import { fetchSiteTimeSeries, fetchPercentileStats } from './api/usgs.js';
 import { parseSeriesFromResponse } from './utils/parse.js';
 import { SERIES_COLORS, FETCH_TIMEOUT_MS, getParamName, getParamUnit } from './constants.js';
@@ -10,6 +11,7 @@ import {
     displayQualifierNotice, displayAdditionalParameters, initSiteInfoEvents,
 } from './ui/stats.js';
 import { openBrowseMap, closeBrowseMap, zoomBrowseMapToState, clearSavedMapState } from './ui/browseMap.js';
+import { initWatchlistDrawer, openWatchlistDrawer, closeWatchlistDrawer, refreshWatchlistDrawer, updateWatchlistStar } from './ui/watchlistDrawer.js';
 import {
     getComparisonSeries, clearComparisonSeries,
     addComparisonSeriesRow, refreshAddSeriesBtn, pruneEmptySeriesRows,
@@ -301,6 +303,16 @@ function _renderLoadedData(parsedSeries, failedSeries, parameterCode, allRequest
         : `${getParamName(parameterCode)} — ${currentData[0].siteName}`;
 
     document.getElementById('zoomControls').style.display = 'flex';
+
+    // Update watchlist star to reflect whether this site+param is already saved
+    if (!isMulti) {
+        updateWatchlistStar(currentData[0].siteCode, currentData[0].parameterCode);
+    } else {
+        // Hide the star when multiple series are loaded (no single primary site to save)
+        const star = document.getElementById('watchlistStar');
+        if (star) star.setAttribute('hidden', '');
+    }
+
     doSaveSettings();
 }
 
@@ -428,6 +440,40 @@ function initSidebarCollapse() {
     });
 }
 
+// ── Watchlist callbacks ───────────────────────────────────────────────────────
+
+/**
+ * Load a watchlist entry as the primary series.
+ * Detects available parameters for the site, selects the saved param, then fetches.
+ */
+async function onWatchlistLoad(siteId, paramCd) {
+    closeWatchlistDrawer();
+    clearViewportSiteSelect();
+    document.getElementById('siteNumber').value    = siteId;
+    document.getElementById('stateSelect').value  = '';
+    document.getElementById('siteSelect').value   = '';
+    document.getElementById('siteSelect').disabled = true;
+    doSaveSettings();
+    await detectAvailableParameters(siteId);
+    const sel = document.getElementById('parameterSelect');
+    if (sel.querySelector(`option[value="${CSS.escape(paramCd)}"]`)) sel.value = paramCd;
+    fetchData();
+}
+
+/**
+ * Append a watchlist entry as a comparison series and re-fetch.
+ * If no data is currently loaded, loads the entry as the primary series instead.
+ */
+function onWatchlistCompare(siteId, paramCd) {
+    closeWatchlistDrawer();
+    if (!currentData) {
+        onWatchlistLoad(siteId, paramCd);
+        return;
+    }
+    addComparisonSeriesRow(siteId, paramCd, doSaveSettings);
+    fetchData();
+}
+
 // ── Browse-map callbacks ──────────────────────────────────────────────────────
 
 /** Called when the user picks a state from the in-map state dropdown. */
@@ -499,6 +545,27 @@ function initMainPanelEvents() {
         if (!currentData) return;
         updateChartOverlays(_chartOpts());
     });
+
+    // Watchlist star toggle — delegates on the stable #siteInfo container
+    document.getElementById('siteInfo').addEventListener('click', e => {
+        if (e.target.id !== 'watchlistStar') return;
+        const { siteId, paramCd } = e.target.dataset;
+        if (!siteId || !paramCd || !currentData) return;
+        const primary = currentData[0];
+        if (isInWatchlist(siteId, paramCd)) {
+            const entry = loadWatchlist().find(en => en.siteId === siteId && en.paramCd === paramCd);
+            if (entry) removeWatchlistEntry(entry.id);
+        } else {
+            addWatchlistEntry({
+                siteId,
+                siteLabel:  primary.siteName,
+                paramCd,
+                paramLabel: getParamName(paramCd),
+            });
+        }
+        updateWatchlistStar(siteId, paramCd);
+        refreshWatchlistDrawer();  // keep drawer in sync if it's open
+    });
 }
 
 // ── App initialization ────────────────────────────────────────────────────────
@@ -522,6 +589,7 @@ async function init() {
     // Wire main panel controls
     initMainPanelEvents();
     initSiteInfoEvents();
+    initWatchlistDrawer({ onLoad: onWatchlistLoad, onCompare: onWatchlistCompare });
 
     // Restore saved settings
     const saved = loadSettings();
