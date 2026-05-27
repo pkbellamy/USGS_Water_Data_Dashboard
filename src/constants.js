@@ -51,9 +51,20 @@ export const STATE_NAMES = {
 // ─── App-wide constants ───────────────────────────────────────────────────────
 // USGS uses -999999 as a sentinel value for missing/unavailable data
 export const USGS_MISSING     = -999999;
-export const SERIES_COLORS    = ['#4682b4', '#e07b39', '#3a7d44', '#c0392b'];
+export const SERIES_COLORS = [
+    '#4682b4',  // 1  steel blue    — primary
+    '#e07b39',  // 2  orange
+    '#3a7d44',  // 3  forest green
+    '#c0392b',  // 4  crimson
+    '#9b59b6',  // 5  amethyst
+    '#0e7490',  // 6  dark cyan
+    '#ca8a04',  // 7  amber
+    '#be185d',  // 8  rose
+    '#0f766e',  // 9  dark teal
+    '#6d28d9',  // 10 violet
+];
 export const FETCH_TIMEOUT_MS = 30_000;
 export const STORAGE_KEY      = 'usgs_dashboard_settings';
 export const WATCHLIST_KEY    = 'usgs_watchlist';
-export const MAX_SERIES       = 4;
+export const MAX_SERIES       = 10;
 export const OSM_BASE_URL     = 'https://www.openstreetmap.org/';
