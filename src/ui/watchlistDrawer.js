@@ -75,15 +75,17 @@ export function initWatchlistDrawer({ onLoad, onCompare }) {
 
     // ── Drag-and-drop reordering ───────────────────────────────────────────────
     body.addEventListener('dragstart', e => {
-        // Only allow drag originating from the grip handle, not from action buttons
-        if (!e.target.closest('.watchlist-drag-handle')) { e.preventDefault(); return; }
+        // draggable="true" is on the handle, so e.target IS the handle.
+        // Walk up to find the parent entry row which carries data-index / data-list-id.
         const entry = e.target.closest('.watchlist-entry[data-index]');
         if (!entry) return;
         _dragSrcIndex = parseInt(entry.dataset.index, 10);
         _dragListId   = entry.dataset.listId;
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(_dragSrcIndex));
-        // Defer class addition so the dragged ghost still renders at full opacity
+        // Show the whole row as the ghost image, centred on the handle
+        e.dataTransfer.setDragImage(entry, 24, Math.round(entry.offsetHeight / 2));
+        // Defer adding .wl-dragging so the ghost snapshot is taken at full opacity first
         requestAnimationFrame(() => entry.classList.add('wl-dragging'));
     });
 
@@ -119,8 +121,8 @@ export function initWatchlistDrawer({ onLoad, onCompare }) {
         if (!entry || _dragSrcIndex === null || !_dragListId) return;
         e.preventDefault();
 
-        const rect         = entry.getBoundingClientRect();
-        const isTop        = e.clientY < rect.top + entry.getBoundingClientRect().height / 2;
+        const rect  = entry.getBoundingClientRect();
+        const isTop = e.clientY < rect.top + rect.height / 2;
         const idx          = parseInt(entry.dataset.index, 10);
         const insertBefore = isTop ? idx : idx + 1;
 
@@ -269,10 +271,9 @@ function _renderEntries(data, activeList) {
 
     const rows = activeList.entries.map((e, i) => `
         <div class="watchlist-entry"
-             draggable="true"
              data-index="${i}"
              data-list-id="${listId}">
-            <div class="watchlist-drag-handle" title="Drag to reorder">⠿</div>
+            <div class="watchlist-drag-handle" draggable="true" title="Drag to reorder">⠿</div>
             <div class="watchlist-entry-info">
                 <div class="watchlist-site-label" title="${escapeHtml(e.siteLabel)}">${escapeHtml(e.siteLabel)}</div>
                 <div class="watchlist-param-label">${escapeHtml(e.paramLabel)}</div>
