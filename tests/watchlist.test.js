@@ -34,6 +34,7 @@ const {
     setActiveList,
     addEntryToActiveList,
     removeEntry,
+    reorderEntries,
 } = await import('../src/api/watchlist.js');
 
 // ── loadWatchlistData ─────────────────────────────────────────────────────────
@@ -446,5 +447,108 @@ describe('isInActiveList', () => {
         const list = getActiveList();
         removeEntry(list.id, list.entries[0].id);
         expect(isInActiveList('01333000', '00060')).toBe(false);
+    });
+});
+
+// ── reorderEntries ────────────────────────────────────────────────────────────
+
+describe('reorderEntries', () => {
+    // Helper: create a list with entries labelled A, B, C, D, E
+    function makeList() {
+        createList('T');
+        const list = getActiveList();
+        ['A', 'B', 'C', 'D', 'E'].forEach((label, i) => {
+            addEntryToActiveList({ siteId: `0${i}`, siteLabel: label, paramCd: '00060', paramLabel: 'Flow' });
+        });
+        return list.id;
+    }
+
+    function siteLabels() {
+        return getActiveList().entries.map(e => e.siteLabel);
+    }
+
+    it('moves an item forward (drag first to last position)', () => {
+        const listId = makeList();
+        reorderEntries(listId, 0, 5);          // insert A before index 5 (after E)
+        expect(siteLabels()).toEqual(['B', 'C', 'D', 'E', 'A']);
+    });
+
+    it('moves an item backward (drag last to first position)', () => {
+        const listId = makeList();
+        reorderEntries(listId, 4, 0);          // insert E before index 0
+        expect(siteLabels()).toEqual(['E', 'A', 'B', 'C', 'D']);
+    });
+
+    it('moves an item one step forward', () => {
+        const listId = makeList();
+        reorderEntries(listId, 1, 3);          // move B before D (after C)
+        expect(siteLabels()).toEqual(['A', 'C', 'B', 'D', 'E']);
+    });
+
+    it('moves an item one step backward', () => {
+        const listId = makeList();
+        reorderEntries(listId, 2, 1);          // move C before B
+        expect(siteLabels()).toEqual(['A', 'C', 'B', 'D', 'E']);
+    });
+
+    it('moves middle item to end', () => {
+        const listId = makeList();
+        reorderEntries(listId, 2, 5);          // move C to after E
+        expect(siteLabels()).toEqual(['A', 'B', 'D', 'E', 'C']);
+    });
+
+    // ── No-op cases ───────────────────────────────────────────────────────────
+
+    it('no-ops when insertBeforeIndex === fromIndex (drop on self, top half)', () => {
+        const listId = makeList();
+        reorderEntries(listId, 2, 2);
+        expect(siteLabels()).toEqual(['A', 'B', 'C', 'D', 'E']);
+    });
+
+    it('no-ops when insertBeforeIndex === fromIndex + 1 (drop on self, bottom half)', () => {
+        const listId = makeList();
+        reorderEntries(listId, 2, 3);
+        expect(siteLabels()).toEqual(['A', 'B', 'C', 'D', 'E']);
+    });
+
+    it('no-ops when listId is not found', () => {
+        makeList();
+        reorderEntries('no-such-id', 0, 4);
+        expect(siteLabels()).toEqual(['A', 'B', 'C', 'D', 'E']);
+    });
+
+    it('no-ops when fromIndex is negative', () => {
+        const listId = makeList();
+        reorderEntries(listId, -1, 3);
+        expect(siteLabels()).toEqual(['A', 'B', 'C', 'D', 'E']);
+    });
+
+    it('no-ops when fromIndex equals list length (out of bounds)', () => {
+        const listId = makeList();
+        reorderEntries(listId, 5, 0);
+        expect(siteLabels()).toEqual(['A', 'B', 'C', 'D', 'E']);
+    });
+
+    // ── Persistence ───────────────────────────────────────────────────────────
+
+    it('persists the new order to localStorage', () => {
+        const listId = makeList();
+        reorderEntries(listId, 0, 5);
+        expect(loadWatchlistData().lists[0].entries.map(e => e.siteLabel))
+            .toEqual(['B', 'C', 'D', 'E', 'A']);
+    });
+
+    // ── Boundary: insertBeforeIndex clamping ──────────────────────────────────
+
+    it('clamps insertBeforeIndex below 0 to 0', () => {
+        const listId = makeList();
+        reorderEntries(listId, 4, -5);         // clamp to 0 → move E to start
+        expect(siteLabels()).toEqual(['E', 'A', 'B', 'C', 'D']);
+    });
+
+    it('clamps insertBeforeIndex above n to n', () => {
+        const listId = makeList();
+        reorderEntries(listId, 0, 999);        // clamp to 5 → move A to end
+        expect(siteLabels()).toEqual(['B', 'C', 'D', 'E', 'A']);
     });
 });

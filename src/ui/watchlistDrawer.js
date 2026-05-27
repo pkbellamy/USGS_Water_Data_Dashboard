@@ -8,12 +8,17 @@ import {
     deleteList,
     setActiveList,
     removeEntry,
+    reorderEntries,
 } from '../api/watchlist.js';
 import { escapeHtml } from '../utils/format.js';
 
 // ── Module state ───────────────────────────────────────────────────────────────
 let _onLoad    = null;  // (siteId, paramCd) → void
 let _onCompare = null;  // (siteId, paramCd) → void
+
+// Drag-and-drop state (reset at the start and end of every drag gesture)
+let _dragSrcIndex = null;   // entry index being dragged
+let _dragListId   = null;   // list the drag originated from
 
 // ── Public API ─────────────────────────────────────────────────────────────────
 
@@ -68,7 +73,77 @@ export function initWatchlistDrawer({ onLoad, onCompare }) {
         }
     });
 
+    // ── Drag-and-drop reordering ───────────────────────────────────────────────
+    body.addEventListener('dragstart', e => {
+        // Only allow drag originating from the grip handle, not from action buttons
+        if (!e.target.closest('.watchlist-drag-handle')) { e.preventDefault(); return; }
+        const entry = e.target.closest('.watchlist-entry[data-index]');
+        if (!entry) return;
+        _dragSrcIndex = parseInt(entry.dataset.index, 10);
+        _dragListId   = entry.dataset.listId;
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', String(_dragSrcIndex));
+        // Defer class addition so the dragged ghost still renders at full opacity
+        requestAnimationFrame(() => entry.classList.add('wl-dragging'));
+    });
+
+    body.addEventListener('dragover', e => {
+        const entry = e.target.closest('.watchlist-entry[data-index]');
+        if (!entry || _dragSrcIndex === null) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+
+        // Determine whether cursor is in the top or bottom half of the target row
+        const rect  = entry.getBoundingClientRect();
+        const isTop = e.clientY < rect.top + rect.height / 2;
+        const idx   = parseInt(entry.dataset.index, 10);
+
+        // insertBeforeIndex: top half → before idx, bottom half → before idx+1
+        const insertBefore = isTop ? idx : idx + 1;
+        const isNoop = insertBefore === _dragSrcIndex || insertBefore === _dragSrcIndex + 1;
+
+        // Clear previous indicators, apply current one
+        _clearDragIndicators(body);
+        if (!isNoop) {
+            entry.classList.add(isTop ? 'wl-drop-above' : 'wl-drop-below');
+        }
+    });
+
+    body.addEventListener('dragleave', e => {
+        // Only clear indicator when leaving the body entirely (not child→child)
+        if (!body.contains(e.relatedTarget)) _clearDragIndicators(body);
+    });
+
+    body.addEventListener('drop', e => {
+        const entry = e.target.closest('.watchlist-entry[data-index]');
+        if (!entry || _dragSrcIndex === null || !_dragListId) return;
+        e.preventDefault();
+
+        const rect         = entry.getBoundingClientRect();
+        const isTop        = e.clientY < rect.top + entry.getBoundingClientRect().height / 2;
+        const idx          = parseInt(entry.dataset.index, 10);
+        const insertBefore = isTop ? idx : idx + 1;
+
+        reorderEntries(_dragListId, _dragSrcIndex, insertBefore);
+        _dragSrcIndex = null;
+        _dragListId   = null;
+        refreshWatchlistDrawer();
+    });
+
+    body.addEventListener('dragend', () => {
+        _clearDragIndicators(body);
+        body.querySelectorAll('.watchlist-entry').forEach(el => el.classList.remove('wl-dragging'));
+        _dragSrcIndex = null;
+        _dragListId   = null;
+    });
+
     _syncBadge();  // show count at startup if lists are non-empty
+}
+
+function _clearDragIndicators(body) {
+    body.querySelectorAll('.wl-drop-above, .wl-drop-below').forEach(el => {
+        el.classList.remove('wl-drop-above', 'wl-drop-below');
+    });
 }
 
 /** Open the watchlist drawer, re-rendering content first. */
@@ -192,8 +267,12 @@ function _renderEntries(data, activeList) {
     const isFull   = count >= MAX_LIST_ENTRIES;
     const countCls = isFull ? 'watchlist-count watchlist-count--full' : 'watchlist-count';
 
-    const rows = activeList.entries.map(e => `
-        <div class="watchlist-entry">
+    const rows = activeList.entries.map((e, i) => `
+        <div class="watchlist-entry"
+             draggable="true"
+             data-index="${i}"
+             data-list-id="${listId}">
+            <div class="watchlist-drag-handle" title="Drag to reorder">⠿</div>
             <div class="watchlist-entry-info">
                 <div class="watchlist-site-label" title="${escapeHtml(e.siteLabel)}">${escapeHtml(e.siteLabel)}</div>
                 <div class="watchlist-param-label">${escapeHtml(e.paramLabel)}</div>

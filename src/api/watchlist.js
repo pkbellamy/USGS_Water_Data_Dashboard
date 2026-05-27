@@ -229,3 +229,42 @@ export function removeEntry(listId, entryId) {
     _saveWatchlistData(data);
     return data;
 }
+
+/**
+ * Reorder entries within a list by moving the item at `fromIndex` so that it
+ * is inserted *before* `insertBeforeIndex` in the original array.
+ *
+ * `insertBeforeIndex` ranges from 0 (insert at start) to n (insert at end),
+ * mirroring the visual drop-indicator position between rows.
+ *
+ * No-ops when:
+ *   - listId is not found
+ *   - fromIndex is out of range
+ *   - the move produces no visible change (drop onto itself or adjacent gap)
+ *
+ * @param {string} listId
+ * @param {number} fromIndex          — current index of the dragged entry
+ * @param {number} insertBeforeIndex  — position before which to insert (0…n)
+ * @returns {WatchlistData} updated data
+ */
+export function reorderEntries(listId, fromIndex, insertBeforeIndex) {
+    const data = loadWatchlistData();
+    const list = data.lists.find(l => l.id === listId);
+    if (!list) return data;
+
+    const n = list.entries.length;
+    if (fromIndex < 0 || fromIndex >= n) return data;
+
+    const clamped = Math.max(0, Math.min(n, insertBeforeIndex));
+    // Inserting immediately before or after the dragged item changes nothing
+    if (clamped === fromIndex || clamped === fromIndex + 1) return data;
+
+    const [moved]   = list.entries.splice(fromIndex, 1);
+    // After removing the item, indices ≥ fromIndex shift down by one, so
+    // adjust insertBeforeIndex if it was to the right of fromIndex.
+    const adjusted  = fromIndex < clamped ? clamped - 1 : clamped;
+    list.entries.splice(adjusted, 0, moved);
+
+    _saveWatchlistData(data);
+    return data;
+}

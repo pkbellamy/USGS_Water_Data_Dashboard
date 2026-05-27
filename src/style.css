@@ -1580,12 +1580,41 @@ html, body {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 9px 14px;
+    padding: 9px 14px 9px 6px;
     border-bottom: 1px solid #f0f4f8;
+    border-top: 2px solid transparent;   /* reserve space for drop indicator */
+    border-bottom-width: 1px;
     transition: background 0.1s;
+    cursor: default;
 }
 .watchlist-entry:last-child { border-bottom: none; }
 .watchlist-entry:hover { background: #f8fafc; }
+
+/* Drag handle grip icon */
+.watchlist-drag-handle {
+    color: #d1d5db;
+    cursor: grab;
+    font-size: 1.05em;
+    line-height: 1;
+    padding: 0 4px;
+    user-select: none;
+    flex-shrink: 0;
+    transition: color 0.12s;
+}
+.watchlist-entry:hover .watchlist-drag-handle { color: #94a3b8; }
+.watchlist-drag-handle:active { cursor: grabbing; }
+
+/* Active drag states */
+.watchlist-entry.wl-dragging {
+    opacity: 0.45;
+    background: #f0f4f8;
+}
+.watchlist-entry.wl-drop-above {
+    border-top-color: #4682b4;
+}
+.watchlist-entry.wl-drop-below {
+    border-bottom: 2px solid #4682b4;
+}
 
 .watchlist-entry-info {
     flex: 1;
