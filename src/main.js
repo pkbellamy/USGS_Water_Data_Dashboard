@@ -2,7 +2,7 @@ import { loadSettings, saveSettings } from './api/storage.js';
 import { loadWatchlistData, addEntryToActiveList, removeEntry, isInActiveList } from './api/watchlist.js';
 import { fetchSiteTimeSeries, fetchPercentileStats } from './api/usgs.js';
 import { parseSeriesFromResponse } from './utils/parse.js';
-import { SERIES_COLORS, FETCH_TIMEOUT_MS, getParamName, getParamUnit } from './constants.js';
+import { SERIES_COLORS, FETCH_TIMEOUT_MS, MAX_SERIES, getParamName, getParamUnit } from './constants.js';
 import { escapeHtml } from './utils/format.js';
 
 import { renderChart, updateChartOverlays, resetZoom, zoomIn, zoomOut } from './ui/chart.js';
@@ -11,7 +11,10 @@ import {
     displayQualifierNotice, displayAdditionalParameters, initSiteInfoEvents,
 } from './ui/stats.js';
 import { openBrowseMap, closeBrowseMap, zoomBrowseMapToState, clearSavedMapState } from './ui/browseMap.js';
-import { initWatchlistDrawer, openWatchlistDrawer, closeWatchlistDrawer, refreshWatchlistDrawer, updateWatchlistStar } from './ui/watchlistDrawer.js';
+import {
+    initWatchlistDrawer, openWatchlistDrawer, closeWatchlistDrawer, refreshWatchlistDrawer,
+    updateWatchlistStar, showWatchlistStarFull,
+} from './ui/watchlistDrawer.js';
 import {
     getComparisonSeries, clearComparisonSeries,
     addComparisonSeriesRow, refreshAddSeriesBtn, pruneEmptySeriesRows,
@@ -457,7 +460,9 @@ async function onWatchlistLoad(siteId, paramCd) {
     await detectAvailableParameters(siteId);
     const sel = document.getElementById('parameterSelect');
     if (sel.querySelector(`option[value="${CSS.escape(paramCd)}"]`)) sel.value = paramCd;
-    fetchData();
+    // If detection failed, the select is left disabled/blank until its own fallback
+    // timer fires — don't fetch with an empty parameter code in the meantime.
+    if (sel.value) fetchData();
 }
 
 /**
@@ -468,6 +473,10 @@ function onWatchlistCompare(siteId, paramCd) {
     closeWatchlistDrawer();
     if (!currentData) {
         onWatchlistLoad(siteId, paramCd);
+        return;
+    }
+    if (getComparisonSeries().length >= MAX_SERIES - 1) {
+        window.alert(`Maximum ${MAX_SERIES} series (1 primary + ${MAX_SERIES - 1} comparison) already reached.`);
         return;
     }
     addComparisonSeriesRow(siteId, paramCd, doSaveSettings);
@@ -569,15 +578,7 @@ function initMainPanelEvents() {
             });
             // If the list is full, give brief visual feedback on the star button
             if (result === 'max_entries') {
-                const star = document.getElementById('watchlistStar');
-                if (star) {
-                    star.textContent = 'Full';
-                    star.disabled = true;
-                    setTimeout(() => {
-                        star.textContent = '☆';
-                        star.disabled = false;
-                    }, 2000);
-                }
+                showWatchlistStarFull();
                 return;
             }
         }

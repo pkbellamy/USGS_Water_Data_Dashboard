@@ -20,6 +20,9 @@ let _onCompare = null;  // (siteId, paramCd) → void
 let _dragSrcIndex = null;   // entry index being dragged
 let _dragListId   = null;   // list the drag originated from
 
+// Pending "list is full" feedback timer on #watchlistStar (see showWatchlistStarFull)
+let _starFeedbackTimer = null;
+
 // ── Public API ─────────────────────────────────────────────────────────────────
 
 /**
@@ -193,13 +196,38 @@ export function refreshWatchlistDrawer() {
 export function updateWatchlistStar(siteId, paramCd) {
     const btn = document.getElementById('watchlistStar');
     if (!btn) return;
+    // A pending "list is full" feedback timer refers to whatever site was showing
+    // when it was scheduled — cancel it so it can't stomp this (possibly different) state.
+    if (_starFeedbackTimer !== null) {
+        clearTimeout(_starFeedbackTimer);
+        _starFeedbackTimer = null;
+    }
     const saved = isInActiveList(siteId, paramCd);
     btn.textContent = saved ? '★' : '☆';
     btn.classList.toggle('watchlist-star--saved', saved);
     btn.title = saved ? 'Remove from active list' : 'Save to active list';
     btn.dataset.siteId  = siteId;
     btn.dataset.paramCd = paramCd;
+    btn.disabled = false;
     btn.removeAttribute('hidden');
+}
+
+/**
+ * Briefly show "Full" on the watchlist star and disable it, then restore normal
+ * state after 2s. Superseded by any updateWatchlistStar() call in the meantime
+ * (e.g. the user loads a different site), which cancels this timer.
+ */
+export function showWatchlistStarFull() {
+    const btn = document.getElementById('watchlistStar');
+    if (!btn) return;
+    if (_starFeedbackTimer !== null) clearTimeout(_starFeedbackTimer);
+    btn.textContent = 'Full';
+    btn.disabled = true;
+    _starFeedbackTimer = setTimeout(() => {
+        _starFeedbackTimer = null;
+        btn.textContent = '☆';
+        btn.disabled = false;
+    }, 2000);
 }
 
 // ── Rendering helpers ─────────────────────────────────────────────────────────
