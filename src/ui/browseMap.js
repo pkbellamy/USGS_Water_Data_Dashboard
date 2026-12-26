@@ -455,7 +455,7 @@ function _toggleClustering(enable) {
 async function _loadStateGeoJson() {
     if (_stateGeoJson) return;
     try {
-        const resp = await fetch('/us-states.json');
+        const resp = await fetch(import.meta.env.BASE_URL + 'us-states.json');
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         _stateGeoJson = await resp.json();
     } catch (err) {
