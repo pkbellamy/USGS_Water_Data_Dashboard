@@ -50,11 +50,14 @@ export function buildPercentileBandData(xStart, xEnd, pctMap) {
 
 /**
  * Classify a measured value against historical percentile thresholds.
- * Returns one of: 'much-above' | 'above' | 'normal' | 'below' | 'much-below'
+ * Returns one of: 'high' | 'much-above' | 'above' | 'normal' | 'below' | 'much-below'
+ * 'high' means the value exceeds the historical maximum for this day of year
+ * (pct.max); it is only returned when pct.max is present.
  * Returns null if pct is falsy or value is not a finite number.
  */
 export function classifyCondition(value, pct) {
     if (!pct || !isFinite(value)) return null;
+    if (Number.isFinite(pct.max) && value > pct.max) return 'high';
     if (value > pct.P90) return 'much-above';
     if (value > pct.P75) return 'above';
     if (value >= pct.P25) return 'normal';
@@ -69,6 +72,7 @@ export function classifyCondition(value, pct) {
  * tooltip: chart tooltip text
  */
 export const CONDITION_DISPLAY = {
+    'high':       { label: 'Record High for Day', css: 'cond-record', tooltip: 'Above the historical maximum for this day-of-year' },
     'much-above': { label: 'Much Above Normal', css: 'cond-high',   tooltip: 'Much above normal for this day-of-year' },
     'above':      { label: 'Above Normal',      css: 'cond-above',  tooltip: 'Above normal for this day-of-year'      },
     'normal':     { label: 'Near Normal',       css: 'cond-normal', tooltip: 'Near normal for this day-of-year'       },

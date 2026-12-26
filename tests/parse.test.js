@@ -107,6 +107,11 @@ describe('parseRdbPercentiles', () => {
         expect(jan1).toEqual({ P10: 120, P25: 200, P75: 800, P90: 1200 });
     });
 
+    it('includes max when a max_va column is present', () => {
+        const rdb = 'month_nu\tday_nu\tp10_va\tp25_va\tp75_va\tp90_va\tmax_va\n5n\t3n\t12s\t12s\t12s\t12s\t12s\n1\t1\t10\t20\t80\t120\t500\n';
+        expect(parseRdbPercentiles(rdb).get('01-01')).toEqual({ P10: 10, P25: 20, P75: 80, P90: 120, max: 500 });
+    });
+
     it('handles comment lines and blank lines', () => {
         const result = parseRdbPercentiles(RDB_WITH_COMMENTS);
         expect(result).toBeInstanceOf(Map);

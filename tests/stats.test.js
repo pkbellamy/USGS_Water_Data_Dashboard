@@ -101,6 +101,19 @@ describe('buildPercentileBandData', () => {
 describe('classifyCondition', () => {
     const pct = { P10: 10, P25: 25, P75: 75, P90: 90 };
 
+    it('returns high when value exceeds the historical max for the day', () => {
+        expect(classifyCondition(201, { ...pct, max: 200 })).toBe('high');
+    });
+
+    it('value === max is much-above, not high', () => {
+        expect(classifyCondition(200, { ...pct, max: 200 })).toBe('much-above');
+    });
+
+    it('never returns high when max is absent or NaN', () => {
+        expect(classifyCondition(9999, pct)).toBe('much-above');
+        expect(classifyCondition(9999, { ...pct, max: NaN })).toBe('much-above');
+    });
+
     it('returns null when pct is null', () => {
         expect(classifyCondition(50, null)).toBeNull();
     });

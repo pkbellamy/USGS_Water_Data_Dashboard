@@ -68,7 +68,8 @@ export function parseSeriesFromResponse(data, parameterCode, color, seriesIndex 
 
 /**
  * Parse a USGS Statistics Service RDB response into a Map keyed by "MM-DD".
- * Each value is { P10, P25, P75, P90 }.
+ * Each value is { P10, P25, P75, P90 } plus `max` (historical maximum for the day)
+ * when the response includes a max_va column (statTypeCd=all).
  * Returns null if the response is empty, missing required columns, or has no usable rows.
  *
  * Note: P10/P90 fall back to P25/P75 when absent (some sites only report inner percentiles).
@@ -85,6 +86,7 @@ export function parseRdbPercentiles(text) {
     const p25Idx   = headers.indexOf('p25_va');
     const p75Idx   = headers.indexOf('p75_va');
     const p90Idx   = headers.indexOf('p90_va');
+    const maxIdx   = headers.indexOf('max_va');
 
     if ([monthIdx, dayIdx, p10Idx, p25Idx, p75Idx, p90Idx].some(i => i === -1)) return null;
 
@@ -103,11 +105,14 @@ export function parseRdbPercentiles(text) {
         // P25 and P75 are required (define the normal range)
         if (isNaN(P25) || isNaN(P75)) continue;
 
+        const max = maxIdx === -1 ? NaN : parseFloat(cols[maxIdx]);
+
         result.set(`${month}-${day}`, {
             P10: isNaN(P10) ? P25 : P10,
             P25,
             P75,
             P90: isNaN(P90) ? P75 : P90,
+            ...(isNaN(max) ? {} : { max }),
         });
     }
 
