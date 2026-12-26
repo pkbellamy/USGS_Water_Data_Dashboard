@@ -2,6 +2,8 @@
 
 A browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Services API](https://waterservices.usgs.gov/).
 
+**Live site:** https://pkbellamy.github.io/USGS_Water_Data_Dashboard/ (auto-deployed from `main` via GitHub Pages)
+
 **Current version:** 0.36 (2026-03-27)
 
 ---

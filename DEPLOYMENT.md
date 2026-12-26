@@ -4,6 +4,22 @@ This document covers all production deployment paths for the application. For lo
 
 ---
 
+## Current Deployment
+
+| | |
+|---|---|
+| **Live URL** | https://pkbellamy.github.io/USGS_Water_Data_Dashboard/ |
+| **Host** | GitHub Pages (Source: GitHub Actions) |
+| **Workflow** | `.github/workflows/deploy.yml` — on every push to `main`: `npm ci` → `npm test` → `npm run build` → publish `dist/` (a failing test blocks the deploy) |
+| **Base path** | `vite.config.js` sets `base` to `/USGS_Water_Data_Dashboard/` (project sites are served from a subpath). Override with `VITE_BASE=/` when building for root hosting, e.g. a custom domain or Netlify/Cloudflare. |
+| **Status** | `gh run list --limit 5`, or the repo's **Actions** tab |
+
+Runtime-fetched static assets must use `import.meta.env.BASE_URL` rather than a leading `/` (see the `us-states.json` fetch in `src/ui/browseMap.js`), otherwise they 404 under the subpath.
+
+Note: GitHub Pages on a private repo requires a paid GitHub plan; this repo is public.
+
+---
+
 ## Architecture Overview
 
 This is a **Vite-based static single-page application**. Deploying it requires a build step:
@@ -154,6 +170,8 @@ jobs:
 
 Every push to `main` runs tests, builds, and deploys. The live URL is:
 `https://YOUR_USERNAME.github.io/YOUR_REPO_NAME/`
+
+(This project's live URL is listed under [Current Deployment](#current-deployment). Project sites are served from `/YOUR_REPO_NAME/`, so set Vite's `base` to match — see that section. The project's actual workflow is `.github/workflows/deploy.yml`; the YAML above is a generic single-job example.)
 
 #### Limitations
 
