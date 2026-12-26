@@ -84,7 +84,7 @@ export async function fetchPercentileStats(siteCode, paramCode) {
     const url = `${BASE_STAT}?format=rdb` +
         `&sites=${encodeURIComponent(siteCode)}` +
         `&parameterCd=${encodeURIComponent(paramCode)}` +
-        `&statReportType=daily&statTypeCd=P10,P25,P75,P90`;
+        `&statReportType=daily&statTypeCd=all`;  // NOT P10,P25,P75,P90 — the service returns p90_va blank when P90 is requested by name
 
     const ctrl = new AbortController();
     const tid  = setTimeout(() => ctrl.abort(), 15_000);

@@ -131,7 +131,7 @@ export async function fetchStateConditions(state, siteCodes) {
         try {
             const url = `https://waterservices.usgs.gov/nwis/stat/?format=rdb` +
                 `&sites=${chunk.join(',')}&statReportType=daily` +
-                `&statTypeCd=P10,P25,P75,P90&parameterCd=00060`;
+                `&statTypeCd=all&parameterCd=00060`;  // 'all': the service returns p90_va blank when P90 is requested by name
             const resp = await fetch(url);
             if (resp.ok) _parseStats(await resp.text());
         } catch (_) { /* chunk degrades to not-ranked */ }
