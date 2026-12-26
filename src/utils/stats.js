@@ -50,9 +50,10 @@ export function buildPercentileBandData(xStart, xEnd, pctMap) {
 
 /**
  * Classify a measured value against historical percentile thresholds.
- * Returns one of: 'high' | 'much-above' | 'above' | 'normal' | 'below' | 'much-below'
+ * Returns one of: 'high' | 'much-above' | 'above' | 'normal' | 'below' | 'much-below' | 'low'
  * 'high' means the value exceeds the historical maximum for this day of year
- * (pct.max); it is only returned when pct.max is present.
+ * (pct.max); 'low' means it is below the historical minimum (pct.min). Each is
+ * only returned when its bound is present.
  * Returns null if pct is falsy or value is not a finite number.
  */
 export function classifyCondition(value, pct) {
@@ -62,6 +63,7 @@ export function classifyCondition(value, pct) {
     if (value > pct.P75) return 'above';
     if (value >= pct.P25) return 'normal';
     if (value >= pct.P10) return 'below';
+    if (Number.isFinite(pct.min) && value < pct.min) return 'low';
     return 'much-below';
 }
 
@@ -77,5 +79,6 @@ export const CONDITION_DISPLAY = {
     'above':      { label: 'Above Normal',      css: 'cond-above',  tooltip: 'Above normal for this day-of-year'      },
     'normal':     { label: 'Near Normal',       css: 'cond-normal', tooltip: 'Near normal for this day-of-year'       },
     'below':      { label: 'Below Normal',      css: 'cond-below',  tooltip: 'Below normal for this day-of-year'      },
+    'low':        { label: 'Record Low for Day', css: 'cond-record-low', tooltip: 'Below the historical minimum for this day-of-year' },
     'much-below': { label: 'Much Below Normal', css: 'cond-low',    tooltip: 'Much below normal for this day-of-year' },
 };

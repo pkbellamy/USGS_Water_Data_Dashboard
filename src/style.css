@@ -625,6 +625,7 @@ html, body {
 .trend-steady  { color: #7f8c8d; }
 
 .cond-record { color: #0a1a4f; font-weight: 600; }
+.cond-record-low { color: #3a0d0d; font-weight: 600; }
 .cond-high   { color: #7b241c; }
 .cond-above  { color: #c0392b; }
 .cond-normal { color: #1e8449; }

@@ -87,6 +87,7 @@ const CONDITION_COLORS = {
     'normal':      { fill: '#00A800', border: '#007700' },  // green       P25–P75
     'below':       { fill: '#F4A100', border: '#B87800' },  // orange      P10–P24
     'much-below':  { fill: '#8B0000', border: '#5C0000' },  // dark red    < P10
+    'low':         { fill: '#3A0D0D', border: '#1F0505' },  // maroon-black < record min for day
     'not-flowing': { fill: '#B8860B', border: '#8B6508' },  // gold        value ≤ 0
     'not-ranked':  { fill: '#EEEEEE', border: '#888888' },  // white       no stats
     'no-data':     { fill: '#BBBBBB', border: '#888888' },  // gray        no IV data
@@ -100,6 +101,7 @@ const CONDITION_LEGEND = [
     ['normal',      'Normal',              'P25–P75'],
     ['below',       'Below normal',        'P10–P24'],
     ['much-below',  'Much below normal',   '<P10'],
+    ['low',         'Low (record for day)', '<min'],
     ['not-flowing', 'Not flowing',         ''],
     ['not-ranked',  'Not ranked',          ''],
     ['no-data',     'No recent data',      ''],

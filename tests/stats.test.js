@@ -109,6 +109,19 @@ describe('classifyCondition', () => {
         expect(classifyCondition(200, { ...pct, max: 200 })).toBe('much-above');
     });
 
+    it('returns low when value is below the historical min for the day', () => {
+        expect(classifyCondition(4, { ...pct, min: 5 })).toBe('low');
+    });
+
+    it('value === min is much-below, not low', () => {
+        expect(classifyCondition(5, { ...pct, min: 5 })).toBe('much-below');
+    });
+
+    it('never returns low when min is absent or NaN', () => {
+        expect(classifyCondition(1, pct)).toBe('much-below');
+        expect(classifyCondition(1, { ...pct, min: NaN })).toBe('much-below');
+    });
+
     it('never returns high when max is absent or NaN', () => {
         expect(classifyCondition(9999, pct)).toBe('much-above');
         expect(classifyCondition(9999, { ...pct, max: NaN })).toBe('much-above');

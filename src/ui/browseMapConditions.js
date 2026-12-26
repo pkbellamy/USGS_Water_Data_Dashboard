@@ -104,7 +104,7 @@ export async function fetchStateConditions(state, siteCodes) {
         const siteNoIdx = h.indexOf('site_no'),   monthIdx = h.indexOf('month_nu'),
               dayIdx  = h.indexOf('day_nu'),     p10i     = h.indexOf('p10_va'),
               p25i    = h.indexOf('p25_va'),     p75i     = h.indexOf('p75_va'),
-              p90i    = h.indexOf('p90_va'),     maxi     = h.indexOf('max_va');
+              p90i    = h.indexOf('p90_va'),     maxi     = h.indexOf('max_va'),     mini     = h.indexOf('min_va');
         if (siteNoIdx === -1 || monthIdx === -1 || dayIdx === -1 || p10i === -1) return;
         for (const cols of rows) {
             if (parseInt(cols[monthIdx], 10) !== month || parseInt(cols[dayIdx], 10) !== day) continue;
@@ -117,7 +117,8 @@ export async function fetchStateConditions(state, siteCodes) {
             // safely — JS comparisons with NaN return false, so those thresholds
             // are skipped gracefully rather than misclassifying the site as not-ranked.
             if (!isNaN(p10) && !isNaN(p25))
-                statsBySite.set(code, { P10: p10, P25: p25, P75: p75, P90: p90, max: maxi === -1 ? NaN : parseFloat(cols[maxi]) });
+                statsBySite.set(code, { P10: p10, P25: p25, P75: p75, P90: p90, max: maxi === -1 ? NaN : parseFloat(cols[maxi]),
+                                      min: mini === -1 ? NaN : parseFloat(cols[mini]) });
         }
     };
 
