@@ -82,7 +82,7 @@ const CONUS_BOUNDS = [[24.5, -124.8], [49.4, -66.9]];
 // Each entry: { fill, border } CSS color strings for circleMarker styling.
 const CONDITION_COLORS = {
     'high':        { fill: '#0A1A4F', border: '#050D2B' },  // navy        > record max for day
-    'much-above':  { fill: '#1460AA', border: '#0D3F75' },  // dark blue   > P90
+    'much-above':  { fill: '#0000FF', border: '#00008B' },  // pure blue   > P90 (matches USGS NWD)
     'above':       { fill: '#00B4D8', border: '#0077A8' },  // teal        P76–P90
     'normal':      { fill: '#00A800', border: '#007700' },  // green       P25–P75
     'below':       { fill: '#F4A100', border: '#B87800' },  // orange      P10–P24
