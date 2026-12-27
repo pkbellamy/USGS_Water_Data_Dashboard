@@ -51,6 +51,11 @@ export const STATE_NAMES = {
 // ─── App-wide constants ───────────────────────────────────────────────────────
 // USGS uses -999999 as a sentinel value for missing/unavailable data
 export const USGS_MISSING     = -999999;
+// Minimum number of years of daily data for a calendar day before a gage's flow is
+// ranked against its percentiles. USGS documents 30 but the National Water Dashboard
+// was observed ranking gages with 21+ years and leaving 15 or fewer unranked, so the
+// real cutoff lies between 16 and 21; 20 matches every gage checked.
+export const MIN_RANK_YEARS   = 20;
 export const SERIES_COLORS = [
     '#4682b4',  // 1  steel blue    — primary
     '#e07b39',  // 2  orange

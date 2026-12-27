@@ -1,4 +1,5 @@
 import { toMonthDay } from './format.js';
+import { MIN_RANK_YEARS } from '../constants.js';
 
 /**
  * Determine the trend direction of a data series using a rolling-window approach.
@@ -54,10 +55,12 @@ export function buildPercentileBandData(xStart, xEnd, pctMap) {
  * 'high' means the value exceeds the historical maximum for this day of year
  * (pct.max); 'low' means it is below the historical minimum (pct.min). Each is
  * only returned when its bound is present.
- * Returns null if pct is falsy or value is not a finite number.
+ * Returns null if pct is falsy, value is not a finite number, or the gage is not
+ * rankable: pct.n (years of data for this day) is present and below MIN_RANK_YEARS.
  */
 export function classifyCondition(value, pct) {
     if (!pct || !isFinite(value)) return null;
+    if (Number.isFinite(pct.n) && pct.n < MIN_RANK_YEARS) return null;
     if (Number.isFinite(pct.max) && value > pct.max) return 'high';
     if (value > pct.P90) return 'much-above';
     if (value > pct.P75) return 'above';

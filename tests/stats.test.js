@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { calculateTrend, buildPercentileBandData, classifyCondition } from '../src/utils/stats.js';
+import { MIN_RANK_YEARS } from '../src/constants.js';
 
 // ─── calculateTrend ───────────────────────────────────────────────────────────
 
@@ -100,6 +101,20 @@ describe('buildPercentileBandData', () => {
 
 describe('classifyCondition', () => {
     const pct = { P10: 10, P25: 25, P75: 75, P90: 90 };
+
+    it('returns null when the gage has fewer than MIN_RANK_YEARS years of data', () => {
+        expect(classifyCondition(50, { ...pct, n: MIN_RANK_YEARS - 1 })).toBeNull();
+        expect(classifyCondition(9999, { ...pct, n: 3, max: 200 })).toBeNull();
+    });
+
+    it('ranks normally at exactly MIN_RANK_YEARS years of data', () => {
+        expect(classifyCondition(50, { ...pct, n: MIN_RANK_YEARS })).toBe('normal');
+    });
+
+    it('ranks normally when n is absent or NaN', () => {
+        expect(classifyCondition(50, pct)).toBe('normal');
+        expect(classifyCondition(50, { ...pct, n: NaN })).toBe('normal');
+    });
 
     it('returns high when value exceeds the historical max for the day', () => {
         expect(classifyCondition(201, { ...pct, max: 200 })).toBe('high');

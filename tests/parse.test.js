@@ -104,12 +104,17 @@ describe('parseRdbPercentiles', () => {
     it('parses percentile values correctly', () => {
         const result = parseRdbPercentiles(VALID_RDB);
         const jan1 = result.get('01-01');
-        expect(jan1).toEqual({ P10: 120, P25: 200, P75: 800, P90: 1200 });
+        expect(jan1).toEqual({ P10: 120, P25: 200, P75: 800, P90: 1200, n: 33 });
     });
 
     it('includes max and min when max_va and min_va columns are present', () => {
         const rdb = 'month_nu\tday_nu\tp10_va\tp25_va\tp75_va\tp90_va\tmax_va\tmin_va\n5n\t3n\t12s\t12s\t12s\t12s\t12s\t12s\n1\t1\t10\t20\t80\t120\t500\t3.5\n';
         expect(parseRdbPercentiles(rdb).get('01-01')).toEqual({ P10: 10, P25: 20, P75: 80, P90: 120, max: 500, min: 3.5 });
+    });
+
+    it('includes n (years of data for the day) when a count_nu column is present', () => {
+        const rdb = 'month_nu\tday_nu\tcount_nu\tp10_va\tp25_va\tp75_va\tp90_va\n3n\t3n\t8n\t12s\t12s\t12s\t12s\n1\t1\t21\t10\t20\t80\t120\n';
+        expect(parseRdbPercentiles(rdb).get('01-01')).toEqual({ P10: 10, P25: 20, P75: 80, P90: 120, n: 21 });
     });
 
     it('handles comment lines and blank lines', () => {

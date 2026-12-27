@@ -69,7 +69,7 @@ export function parseSeriesFromResponse(data, parameterCode, color, seriesIndex 
 /**
  * Parse a USGS Statistics Service RDB response into a Map keyed by "MM-DD".
  * Each value is { P10, P25, P75, P90 } plus `max` / `min` (historical extremes for the day)
- * when the response includes max_va / min_va columns (statTypeCd=all).
+ * and `n` (years of data for the day) when the response includes max_va / min_va / count_nu (statTypeCd=all).
  * Returns null if the response is empty, missing required columns, or has no usable rows.
  *
  * Note: P10/P90 fall back to P25/P75 when absent (some sites only report inner percentiles).
@@ -88,6 +88,7 @@ export function parseRdbPercentiles(text) {
     const p90Idx   = headers.indexOf('p90_va');
     const maxIdx   = headers.indexOf('max_va');
     const minIdx   = headers.indexOf('min_va');
+    const nIdx     = headers.indexOf('count_nu');
 
     if ([monthIdx, dayIdx, p10Idx, p25Idx, p75Idx, p90Idx].some(i => i === -1)) return null;
 
@@ -108,6 +109,7 @@ export function parseRdbPercentiles(text) {
 
         const max = maxIdx === -1 ? NaN : parseFloat(cols[maxIdx]);
         const min = minIdx === -1 ? NaN : parseFloat(cols[minIdx]);
+        const n   = nIdx   === -1 ? NaN : parseInt(cols[nIdx], 10);
 
         result.set(`${month}-${day}`, {
             P10: isNaN(P10) ? P25 : P10,
@@ -116,6 +118,7 @@ export function parseRdbPercentiles(text) {
             P90: isNaN(P90) ? P75 : P90,
             ...(isNaN(max) ? {} : { max }),
             ...(isNaN(min) ? {} : { min }),
+            ...(isNaN(n)   ? {} : { n }),
         });
     }
 
