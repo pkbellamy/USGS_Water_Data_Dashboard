@@ -4,7 +4,7 @@ A browser dashboard for exploring real-time and historical streamflow data from 
 
 **Live site:** https://pkbellamy.github.io/USGS_Water_Data_Dashboard/ (auto-deployed from `main` via GitHub Pages)
 
-**Current version:** 0.36 (2026-03-27)
+**Current version:** 0.37 (2026-12-27)
 
 ---
 
@@ -106,7 +106,7 @@ localStorage.removeItem('usgs_dashboard_settings');
 Then reload the page. Alternatively, open the app in a private/incognito window to start with a clean state without affecting your saved settings.
 
 **Hardcoded limits (not configurable via UI):**
-- Maximum 4 simultaneous comparison series
+- Maximum 10 simultaneous comparison series
 - 30-second fetch timeout per request
 
 ---
@@ -118,7 +118,7 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 - All active USGS IV stream gages plotted as individual color-coded markers by default; gages load lazily by viewport at zoom ≥ 6; a **Cluster markers** checkbox in the map legend enables opt-in clustering via Leaflet.markercluster
 - Default view: contiguous 48 states (CONUS fitBounds); Alaska, Hawaii, and Puerto Rico shown as interactive inset mini-maps (bottom-left row)
 - **Hover a marker** → popup with live current conditions: discharge value @ HH:MM TZ, relative time ("36 minutes ago"), percentile condition ("Much below normal for this day-of-year"), and trend (Rising / Remaining steady / Falling); popup stays open while hovering so **Load Full Data →** button remains clickable
-- **Color-coded markers** by streamflow percentile condition (USGS scheme): dark blue = much above normal (>P90), teal = above normal (P76–P90), green = normal (P25–P75), orange = below normal (P10–P24), dark red = much below normal (<P10), gold = not flowing, white = not ranked, gray = no recent data; a legend appears in the bottom-right corner of the map; colors populate asynchronously after markers load (parallel batch IV + stats fetch per state)
+- **Color-coded markers** by streamflow percentile condition (USGS scheme): navy = **High** (above the record maximum for that day of year), blue = much above normal (>P90), teal = above normal (P76–P90), green = normal (P25–P75), orange = below normal (P10–P24), dark red = much below normal (<P10), maroon-black = **Low** (below the record minimum for that day of year), gold = not flowing, white = not ranked, gray = no recent data; a legend appears in the bottom-right corner of the map; colors populate asynchronously after markers load (parallel batch IV + stats fetch per state). Each state's markers appear as soon as that state's own request returns. **Not ranked:** a gage is left white when it has fewer than 20 years of data for the current calendar day (`MIN_RANK_YEARS` in `src/constants.js`) or no usable statistics; the same rule suppresses the condition label in the chart tooltip and stats panel
 - **Location search:** floating search box inside the map accepts city, town, state, or zip code and zooms to the result (Nominatim/OSM)
 - **State selection:** click any state polygon directly on the map, or use the floating state dropdown (top-right), to zoom to that state, highlight its boundary with a dashed blue outline, populate the sidebar State and Gage dropdowns, and filter the map markers to show only that state's gages; state polygons show a light blue tint on hover for discoverability
 - **State marker filter:** selecting a state (by polygon click or either dropdown) hides all out-of-state gage markers — only the selected state's gages remain visible on the map; a red **"✕ Clear filter"** button appears in the status bar to restore all loaded markers and resume normal viewport mode
@@ -181,7 +181,7 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 - Entirely client-side — no data leaves the browser
 
 ### Panels
-- **Stats:** Mean, minimum, maximum, median, trend (Rising/Falling/Steady), last reading time, and condition vs historical percentiles (Much Above / Above / Near / Below / Much Below Normal)
+- **Stats:** Mean, minimum, maximum, median, trend (Rising/Falling/Steady), last reading time, and condition vs historical percentiles (Record High / Much Above / Above / Near / Below / Much Below Normal / Record Low for the day; omitted for short-record gages)
 - **Site Info:** Site number, name, lat/lon, county, HUC code; View on map ↗ external link; Show mini-map inline Leaflet popover
 - **Additional Parameters:** Latest readings for all other parameters available at the same site
 
@@ -220,6 +220,12 @@ Requests time out after 30 seconds. Large date ranges (> 60 days) return a high 
 **Partial data in comparison mode**
 If one series in a comparison fails to load, the others are still rendered and the failed series is flagged with an inline warning. A **Retry** button re-runs all series.
 
+**Browse map: gages for neighboring states are missing or slow to appear**
+Gage lists load one state at a time and the USGS site service can take 5–25 seconds per state. Each state's markers appear when its own request returns. If a state fails, the status bar reads "Couldn't load gages for XX — pan or zoom to retry"; moving the map retries it.
+
+**Browse map: a gage is white ("not ranked") but has current data**
+Gages with fewer than 20 years of historical data for the current calendar day, or with no published percentile statistics, aren't ranked — matching the USGS National Water Dashboard. Gage-height-only sites are also not ranked, since percentile statistics are only used for discharge.
+
 **Chart looks wrong after zooming**
 Click **Reset Zoom** in the toolbar to return to the full data view.
 
@@ -229,6 +235,15 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 ---
 
 ## Changelog
+
+### 0.37 — 2026-12-27 — GitHub Pages deployment + browse-map condition accuracy
+
+- Added: Deployed to GitHub Pages — https://pkbellamy.github.io/USGS_Water_Data_Dashboard/ ; `.github/workflows/deploy.yml` runs tests, builds, and publishes `dist/` on every push to `main`; Vite `base` set to `/USGS_Water_Data_Dashboard/` (override with `VITE_BASE=/`); the state-polygon fetch now uses `import.meta.env.BASE_URL`
+- Fixed: Condition colors, chart bands and the Condition stat never reached "much above normal" — the USGS stats service returns a blank `p90_va` when `P90` is requested by name; now requested with `statTypeCd=all` (map markers, chart, stats panel)
+- Added: **High** and **Low** condition classes (above the record maximum / below the record minimum for the day of year, from `max_va`/`min_va`), with navy and maroon-black markers, legend entries, and "Record High/Low for Day" labels in the stats panel and chart tooltip
+- Changed: "Much above normal" marker color is now a saturated blue (`#0000FF`) to match the USGS National Water Dashboard
+- Changed: Gages with fewer than 20 years of data for the day (`count_nu`, `MIN_RANK_YEARS`) are left "not ranked", matching the National Water Dashboard
+- Fixed: Browse map waited for every visible state before drawing any markers, so one slow state delayed the rest; states now render independently, a failed state retries on the next pan/zoom with a status message, and results arriving after the map closes are ignored
 
 ### 0.35 — 2026-03-27 — Browse map: gage name filter
 
@@ -577,7 +592,7 @@ All data is fetched live from the USGS Water Services API. No data is stored or 
 |----------|---------|
 | `https://waterservices.usgs.gov/nwis/iv/` | Instantaneous values — timeseries data for chart and export |
 | `https://waterservices.usgs.gov/nwis/site/` | Site metadata — gage enumeration by state, parameter detection, site info (name, lat/lon, county, HUC) |
-| `https://waterservices.usgs.gov/nwis/stat/` | Historical daily statistics — P10/P25/P75/P90 percentile bands by calendar day (fetched asynchronously after primary data loads) |
+| `https://waterservices.usgs.gov/nwis/stat/` | Historical daily statistics — percentiles, record max/min and years of data by calendar day (fetched asynchronously after primary data loads). Requested with `statTypeCd=all`: asking for `P90` by name returns a blank `p90_va` column |
 | `https://nominatim.openstreetmap.org/search` | Geocoding — location search in the browse map (city/town/state/zip → coordinates) |
 
 See the [USGS Water Services documentation](https://waterservices.usgs.gov/docs/) for API details and terms of use.
