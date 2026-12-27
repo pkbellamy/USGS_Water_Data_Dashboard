@@ -672,36 +672,33 @@ async function _loadVisibleStates() {
         statusEl.textContent = `Loading gages… (${loaded}/${total} areas loaded)`;
     }
 
-    const results = await Promise.allSettled(
-        toLoad.map(async code => {
-            const sites = await _fetchSitesWithCoords(code);
-            return { code, sites };
-        })
-    );
-
-    results.forEach(r => {
-        if (r.status === 'fulfilled') {
-            const { code, sites } = r.value;
+    // Handle each state independently: markers for a fast state appear as soon as
+    // its own request returns, instead of waiting for the slowest state in view.
+    // A failed state only clears its own pending flag, so it retries on the next pan/zoom.
+    await Promise.allSettled(toLoad.map(async code => {
+        let sites;
+        try {
+            sites = await _fetchSitesWithCoords(code);
+        } catch (_) {
             _pendingStates.delete(code);
-            _loadedStates.add(code);
-            if (sites.length > 0) _addSitesToCluster(sites, null, code);
-        } else {
-            toLoad.forEach(c => _pendingStates.delete(c));
+            if (_map && statusEl) statusEl.textContent =
+                `Couldn't load gages for ${code} — pan or zoom to retry`;
+            return;
         }
-    });
+        _pendingStates.delete(code);
+        if (!_map) return;                 // map was closed while the request was in flight
+        _loadedStates.add(code);
+        if (sites.length > 0) _addSitesToCluster(sites, null, code);
+        _updateStatusBar();
+        _scheduleNotifyViewport();
 
-    if (_map) _updateStatusBar();
-
-    _scheduleNotifyViewport();
-
-    // Kick off async color fetch for newly-loaded states (does not block marker display)
-    results.forEach(r => {
-        if (r.status !== 'fulfilled' || r.value.sites.length === 0) return;
-        const { code, sites } = r.value;
-        fetchStateConditions(code, sites.map(s => s.code))
-            .then(condData => _applyConditionColors(condData))
-            .catch(() => {});
-    });
+        // Colors load async per state and never block marker display
+        if (sites.length > 0) {
+            fetchStateConditions(code, sites.map(s => s.code))
+                .then(condData => _applyConditionColors(condData))
+                .catch(() => {});
+        }
+    }));
 }
 
 // ── Marker filter (state + name) ──────────────────────────────────────────────
