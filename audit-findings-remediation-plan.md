@@ -283,8 +283,8 @@ Mostly small fixes in `main.js`, `chart.js`, `controls.js` and `series.js` that 
 
 ### Batch 3: USGS migration
 
-1. **Settle the rate limit question** (see [Decisions](#decisions-needed)).
-2. **Move all requests and parsing into `src/api/`**, with no change in behavior. This also fixes item 27.
+1. **Follow the rate limit decision** in [Rate limits and API key](#rate-limits-and-api-key).
+2. **Move all requests and parsing into `src/api/`**, with no change in behavior. This also fixes item 27. Keep the API base address in one setting, so a proxy could be added later.
 3. **Record sample responses** from both services and write tests against them.
 4. **Replace each endpoint:**
 
@@ -294,7 +294,7 @@ Mostly small fixes in `main.js`, `chart.js`, `controls.js` and `series.js` that 
    | `/iv` for map conditions | `latest-continuous` |
    | `/site` for gage lists | `monitoring-locations` |
    | `/site` for parameters | `time-series-metadata` |
-   | `/stat` | Statistics API (`/statistics/v0`, labelled beta) |
+   | `/stat` | Daily percentile file, falling back to the Statistics API (`/statistics/v0`, labelled beta) |
 
 5. **Compare old and new values** for a sample of sites while the old service still works.
 6. **Add a user notice** if the migration will not be live by January 25.
@@ -306,6 +306,53 @@ Mostly small fixes in `main.js`, `chart.js`, `controls.js` and `series.js` that 
 - `latest-continuous` returns one reading, but the map's trend arrow needs two.
 
 **Done when:** the app makes no requests to `waterservices.usgs.gov`, and charts, gage lists, parameters, map conditions and percentiles all work on the new APIs.
+
+### Rate limits and API key
+
+**Decision (2026-12-28):** visitors' browsers call USGS directly without a key. A daily GitHub Actions job uses a private key to prepare the percentiles, the heaviest requests. There is no proxy for now. Nothing has been built yet.
+
+**Why:** without a key, USGS counts requests per IP address, so each visitor has their own allowance. With a key, it counts per key, so a key behind a proxy would share 1,000 requests an hour among all visitors.
+
+| Option | Outcome |
+|---|---|
+| No key, no proxy, no daily job | Simplest, but percentiles could use up the unpublished limit. This is the fallback when the daily file is missing. |
+| Key in the page | Ruled out: anyone can copy it, all visitors share it, and USGS says not to share keys |
+| Visitor enters their own key | Possible later backup |
+| Proxy with a key | Deferred: it is a service to run and secure, and only helps if it reuses responses |
+| **Daily job with a key** | **Chosen** |
+
+**Move to a proxy if** USGS says the limit without a key is below about 100 requests an hour (a rough cutoff), visitors regularly get 429 errors, or USGS starts requiring keys.
+
+**To build:**
+1. A script that gets percentiles for all gages in batches of 50 and writes one static file per state. Include several days ahead, so a late or failed run does little harm.
+2. A scheduled workflow that runs it with the key from a GitHub Actions secret and publishes the files with the site. It must not replace good files with empty or partial ones. How the files are published is still to be designed.
+3. In the app: read the state's file; if it is missing or out of date, ask the Statistics API without a key, only for the gages in view.
+4. In the app: save responses in the browser, and pause requests after a 429. `src/api/request.js` already recognizes 429; `browseMapConditions.js` does not use it yet.
+
+GitHub limits: scheduled workflows run only from the default branch, can run late, and are turned off after 60 days without repository activity. The item 28 check should also alert when the percentile files are old.
+
+**What USGS documents:**
+- Limits are [per IP address per hour](https://water.code-pages.usgs.gov/dataRetrieval/articles/read_waterdata_functions.html), and a key allows [1,000 requests an hour](https://water.code-pages.usgs.gov/dataRetrieval/articles/Status.html). Going over [returns a 429](https://api.waterdata.usgs.gov/docs/ogcapi/keys/).
+- Not published: the limit without a key, and whether the Statistics API has the same one.
+
+**Tested 2026-12-28 without a key** (`https://api.waterdata.usgs.gov`):
+
+| Request | Result |
+|---|---|
+| `/ogcapi/v1/collections/latest-continuous/items` for discharge, `bbox` around Texas | 1,123 results in 1.6 s. The box includes gages outside Texas. |
+| Same endpoint, comma-separated `monitoring_location_id` | Works with 100 IDs |
+| `/ogcapi/v1/collections/monitoring-locations/items`, Delaware streams | 263 results in 1.2 s, including gages that may be inactive |
+| `/statistics/v0/observationNormals`, 50 gages (`monitoring_location_id` repeated for each), one day (`start_date` and `end_date` as `MM-DD`), `computation_type=percentile` | 2 s |
+| Same, 100 gages | 403, probably because the address was too long |
+| Same, whole state (`state_code=US:10`) | 64 s for Delaware |
+
+- `latest-continuous` can include old readings (one was from 2019), so check the time.
+- All three endpoints allow calls from other websites. No rate limit headers were returned, even with `DEMO_KEY`.
+- Estimated load: a Texas map view needs about 25 requests now and 2 or 3 with the daily file.
+
+**Needed from the repository owner:**
+- [ ] Get a free key at <https://api.waterdata.usgs.gov/signup/> and save it as a repository secret (suggested name: `USGS_API_KEY`). Do not paste it into a chat or commit it.
+- [ ] Send the email in `usgs-rate-limit-email.txt` (local file, not in git). The work does not need to wait for the reply.
 
 ### Batch 4: safeguards
 
@@ -324,7 +371,7 @@ Steps 1 and 2 do not depend on the migration and can be done earlier.
 
 | Decision | Why it matters | Recommendation |
 |---|---|---|
-| How to handle USGS rate limits | USGS publishes no number for use without a key, and a key in this app would be visible to everyone. One request without a key worked and showed no limit. If the limit is too low, the app needs a small proxy server, which changes its hosting. | Email `wdfn@usgs.gov` now |
+| How to handle USGS rate limits (**decided 2026-12-28**) | Decides whether the app needs a server | No key for live requests, plus a daily job with a key for percentiles. See [Rate limits and API key](#rate-limits-and-api-key). |
 | Which time zone to show (item 15) | Affects tooltips, axis, popups and exports | The gage's local time, clearly labelled |
 | Renaming the CSV time column (item 15) | Breaks scripts that read `datetime` | Rename it and note the change in the README |
 | Finish or delete the additional parameters panel (item 42) | It has never been able to appear | Delete it unless you want the feature |
