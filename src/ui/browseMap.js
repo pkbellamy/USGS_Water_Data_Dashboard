@@ -5,7 +5,7 @@
 
 import { loadLeaflet } from './map.js';
 import { escapeHtml, formatRelativeTime } from '../utils/format.js';
-import { STATE_NAMES, getParamLabel, USGS_MISSING } from '../constants.js';
+import { STATE_NAMES, getParamLabel, USGS_MISSING, CONDITION_COLORS } from '../constants.js';
 import { fetchSitesForState } from '../api/usgs.js';
 import { parseRdbRows } from '../utils/parse.js';
 import { classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
@@ -77,21 +77,6 @@ const MIN_ZOOM_LOAD = 6;
 
 // Default CONUS (contiguous US) bounds for initial map view
 const CONUS_BOUNDS = [[24.5, -124.8], [49.4, -66.9]];
-
-// ── Condition color scheme (matches USGS National Water Dashboard) ────────────
-// Each entry: { fill, border } CSS color strings for circleMarker styling.
-const CONDITION_COLORS = {
-    'high':        { fill: '#0A1A4F', border: '#050D2B' },  // navy        > record max for day
-    'much-above':  { fill: '#0000FF', border: '#00008B' },  // pure blue   > P90 (matches USGS NWD)
-    'above':       { fill: '#00B4D8', border: '#0077A8' },  // teal        P76–P90
-    'normal':      { fill: '#00A800', border: '#007700' },  // green       P25–P75
-    'below':       { fill: '#F4A100', border: '#B87800' },  // orange      P10–P24
-    'much-below':  { fill: '#8B0000', border: '#5C0000' },  // dark red    < P10
-    'low':         { fill: '#3A0D0D', border: '#1F0505' },  // maroon-black < record min for day
-    'not-flowing': { fill: '#B8860B', border: '#8B6508' },  // gold        value ≤ 0
-    'not-ranked':  { fill: '#EEEEEE', border: '#888888' },  // white       no stats
-    'no-data':     { fill: '#BBBBBB', border: '#888888' },  // gray        no IV data
-};
 
 // Short labels + percentile ranges used in the map legend
 const CONDITION_LEGEND = [

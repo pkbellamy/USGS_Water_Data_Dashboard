@@ -27,6 +27,22 @@ export const QUALIFIER_CODES = {
     'Rat': { short: 'Rating in development',long: 'Ratings being developed or adjusted' },
 };
 
+// ─── Condition colors ─────────────────────────────────────────────────────────
+// Matches the USGS National Water Dashboard. Shared by the browse map (markers and
+// legend) and the statistics panel. Each entry: { fill, border } CSS color strings.
+export const CONDITION_COLORS = {
+    'high':        { fill: '#0A1A4F', border: '#050D2B' },  // navy        > record max for day
+    'much-above':  { fill: '#0000FF', border: '#00008B' },  // pure blue   > P90 (matches USGS NWD)
+    'above':       { fill: '#00B4D8', border: '#0077A8' },  // teal        P76–P90
+    'normal':      { fill: '#00A800', border: '#007700' },  // green       P25–P75
+    'below':       { fill: '#F4A100', border: '#B87800' },  // orange      P10–P24
+    'much-below':  { fill: '#8B0000', border: '#5C0000' },  // dark red    < P10
+    'low':         { fill: '#3A0D0D', border: '#1F0505' },  // maroon-black < record min for day
+    'not-flowing': { fill: '#B8860B', border: '#8B6508' },  // gold        value ≤ 0
+    'not-ranked':  { fill: '#EEEEEE', border: '#888888' },  // white       no stats
+    'no-data':     { fill: '#BBBBBB', border: '#888888' },  // gray        no IV data
+};
+
 // ─── US state names ───────────────────────────────────────────────────────────
 export const STATE_NAMES = {
     'AL': 'Alabama',        'AK': 'Alaska',         'AZ': 'Arizona',

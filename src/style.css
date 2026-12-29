@@ -618,19 +618,22 @@ html, body {
     font-weight: 400;
 }
 
-.stat-condition { font-size: 1em; }
+/* The dot carries the map's marker color; the text stays dark because several of
+   those colors are too light to read as text on this background. */
+.stat-condition { font-size: 1em; color: #1a1a2e; }
+
+.stat-condition-dot {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    margin-right: 6px;
+    border: 1.5px solid;
+    border-radius: 50%;
+}
 
 .trend-rising  { color: #c0392b; }
 .trend-falling { color: #2980b9; }
 .trend-steady  { color: #7f8c8d; }
-
-.cond-record { color: #0a1a4f; font-weight: 600; }
-.cond-record-low { color: #3a0d0d; font-weight: 600; }
-.cond-high   { color: #7b241c; }
-.cond-above  { color: #c0392b; }
-.cond-normal { color: #1e8449; }
-.cond-below  { color: #1a5276; }
-.cond-low    { color: #154360; }
 
 /* ─── Chart container ─────────────────────────────────────────────────────────── */
 .chart-container {

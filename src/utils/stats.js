@@ -73,15 +73,14 @@ export function classifyCondition(value, pct) {
 /**
  * Display strings for condition keys returned by classifyCondition.
  * label:   stats panel text
- * css:     CSS class for .stat-condition element
  * tooltip: chart tooltip text
  */
 export const CONDITION_DISPLAY = {
-    'high':       { label: 'Record High for Day', css: 'cond-record', tooltip: 'Above the historical maximum for this day-of-year' },
-    'much-above': { label: 'Much Above Normal', css: 'cond-high',   tooltip: 'Much above normal for this day-of-year' },
-    'above':      { label: 'Above Normal',      css: 'cond-above',  tooltip: 'Above normal for this day-of-year'      },
-    'normal':     { label: 'Near Normal',       css: 'cond-normal', tooltip: 'Near normal for this day-of-year'       },
-    'below':      { label: 'Below Normal',      css: 'cond-below',  tooltip: 'Below normal for this day-of-year'      },
-    'low':        { label: 'Record Low for Day', css: 'cond-record-low', tooltip: 'Below the historical minimum for this day-of-year' },
-    'much-below': { label: 'Much Below Normal', css: 'cond-low',    tooltip: 'Much below normal for this day-of-year' },
+    'high':       { label: 'Record High for Day', tooltip: 'Above the historical maximum for this day-of-year' },
+    'much-above': { label: 'Much Above Normal', tooltip: 'Much above normal for this day-of-year' },
+    'above':      { label: 'Above Normal',      tooltip: 'Above normal for this day-of-year'      },
+    'normal':     { label: 'Near Normal',       tooltip: 'Near normal for this day-of-year'       },
+    'below':      { label: 'Below Normal',      tooltip: 'Below normal for this day-of-year'      },
+    'low':        { label: 'Record Low for Day', tooltip: 'Below the historical minimum for this day-of-year' },
+    'much-below': { label: 'Much Below Normal', tooltip: 'Much below normal for this day-of-year' },
 };

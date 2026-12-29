@@ -1,4 +1,4 @@
-import { QUALIFIER_CODES, USGS_MISSING, OSM_BASE_URL, getParamName, getParamUnit } from '../constants.js';
+import { QUALIFIER_CODES, USGS_MISSING, OSM_BASE_URL, CONDITION_COLORS, getParamName, getParamUnit } from '../constants.js';
 import { calculateTrend, classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
 import { escapeHtml, formatRelativeTime, toMonthDay } from '../utils/format.js';
 import { openMiniMap, closeMiniMap, resetMap } from './map.js';
@@ -79,11 +79,12 @@ export function displayStatistics(data, paramCode, currentPercentileData) {
                 <div class="stat-value" style="font-size:0.7em;color:#999;">No historical<br>data available</div>
             </div>`;
     } else if (conditionKey) {
-        const { label, css } = CONDITION_DISPLAY[conditionKey];
+        const { label } = CONDITION_DISPLAY[conditionKey];
+        const { fill, border } = CONDITION_COLORS[conditionKey];
         conditionHTML = `
             <div class="stat-box">
                 <div class="stat-label">Condition</div>
-                <div class="stat-value stat-condition ${css}">${label}</div>
+                <div class="stat-value stat-condition"><span class="stat-condition-dot" style="background:${fill};border-color:${border};"></span>${label}</div>
             </div>`;
     }
 
