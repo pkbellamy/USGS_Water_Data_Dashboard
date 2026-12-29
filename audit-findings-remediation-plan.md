@@ -1,0 +1,315 @@
+# Audit findings and remediation plan
+
+- **Date:** 2026-12-28
+- **Code reviewed:** `src/` as of `827ea73` on `review-full-audit` (unchanged since `3e6f10c`)
+- **Status:** proposed. No fixes have been approved or started.
+
+This document merges three reports into one deduplicated list, ordered by risk to users:
+
+| Prefix | Source |
+|---|---|
+| CR | `CODE-REVIEW-FINDINGS.md` (64 findings) |
+| A, B, C, D, T, O | `AUDIT-REPORT.md` (29 findings) |
+| S | `AUDIT-REPORT.md`, Part 2 (6 suspicions) |
+| F1 | Claude Security scan, `CLAUDE-SECURITY-20261229-004434/` (1 finding; the folder is not tracked in git) |
+
+## Summary
+
+- **Most urgent:** USGS shuts down the service behind all of the app's data on February 22, 2027. From January 25, a 30-second delay per request matches the app's own timeout, so charts should stop loading.
+- **Next:** several bugs show wrong data without any warning, and others block main tasks.
+- **Plan:** four batches, then a backlog. The migration must be live before January 25.
+- **Tests:** all 182 existing tests pass, but none of them caught the bugs below.
+
+### How findings were checked
+
+| Label | Meaning |
+|---|---|
+| Ran | Reproduced on 2026-12-28. App bugs used the built app in headless Chrome with fake USGS responses; item 39 used `npm audit`. |
+| Live | Checked against the real USGS service |
+| Read | Confirmed by reading the code |
+| Report | Taken from the source report and not rechecked |
+
+---
+
+## Critical and high
+
+### 1. All data comes from a USGS service that is shutting down
+**Critical** · Sources: A1 · Check: Live, Read · Batch 3
+
+**Where:** `src/api/usgs.js`, `src/ui/browseMapConditions.js:62, 75, 134`, `src/constants.js` (`FETCH_TIMEOUT_MS`)
+
+**Problem:** Every water-data request goes to `waterservices.usgs.gov`. [USGS schedule](https://waterdata.usgs.gov/blog/wdfn-waterservices-degradation):
+
+| Date | USGS action | Expected effect |
+|---|---|---|
+| Nov 16, 2026 | 2 s delay per request | Already in effect |
+| Jan 11, 2027 | 10 s delay | Everything is slow; percentiles may hit their 15 s limit |
+| **Jan 25** | **30 s delay** | **Charts exceed the 30 s limit** |
+| Jan 27 | Redirect for about 24 hours | No data |
+| Feb 1 | 60 s delay | Charts still fail |
+| Feb 15 | Redirect for about 48 hours | No data |
+| **Feb 22** | **Decommissioned** | **No data** |
+
+USGS says delays may be adjusted, but does not expect to move the February 22 date.
+
+**Fix:** Move all requests into `src/api/`, then migrate to the new USGS APIs. See [Batch 3](#batch-3-usgs-migration).
+
+### 2. Panning the map changes the selected gage
+**High** · Sources: CR1, B3 · Check: Ran · Batch 1
+
+**Where:** `src/ui/controls.js:64-106`
+
+**Problem:** Each pan rebuilds the "Visible in map" list. The header option is disabled, so the browser selects the first gage. Load Data can then load a gage the user did not choose.
+
+**Fix:** Add a selectable empty option, select it by default, and restore the previous selection if that gage is still listed. Decide what to do when it has moved out of view; keeping it in the list is safest.
+
+### 3. A new gage can be rated against the previous gage's history
+**High** · Sources: CR30, B13 (part) · Check: Ran · Batch 1
+
+**Where:** `src/main.js:333, 369-380`
+
+**Problem:** `currentData` is not cleared when a load starts. If the previous gage's percentiles arrive during the next load, they are accepted and used to rate the new gage until its own arrive. If the new load fails, the old statistics appear beside the error. The reports described only the second case.
+
+**Fix:** Clear `currentData` and the cached chart state when a load starts. Give each load a number and ignore percentile results from older loads.
+
+### 4. Missing readings are drawn as real data
+**High** · Sources: CR16, CR17, B6 · Check: Read · Batch 1
+
+**Where:** `src/utils/parse.js:44-50`, `src/ui/chart.js:72-95, 541-544`, `src/ui/stats.js:178-193`
+
+**Problem:** Missing readings (`-999999`) are removed, so the line runs straight across an outage. Ice, equipment and backwater codes on those readings are lost too. The seasonal code `Ssn` is not recognized.
+
+**Fix:** Keep missing readings as nulls and use `.defined()` on the line and area. Collect quality codes before filtering, and add `Ssn`. Exclude nulls from scales, statistics, trend, tooltip and both exports.
+
+### 5. Percentile bands do not follow zoom, and the tooltip omits the condition
+**High** · Sources: CR4, CR5, B2 · Check: Ran · Batch 1
+
+**Where:** `src/ui/chart.js:140, 386, 392, 549`
+
+**Problem:** Both handlers keep the percentile data from the first render, when it is still null. After zooming, the "normal" range covers the wrong dates.
+
+**Fix:** Read percentile data from `_chartState` inside both handlers.
+
+### 6. Leaving the site number box resets the parameter
+**High** · Sources: CR12 · Check: Ran · Batch 1
+
+**Where:** `src/ui/controls.js:279-281`
+
+**Problem:** Parameter detection runs every time the box loses focus, even if the number is unchanged. Gage Height silently becomes Streamflow. Typing a number and clicking Load Data reports "Please select a parameter".
+
+**Fix:** Skip detection when the site is unchanged, keep the current parameter if it is still available, and make Load Data wait for detection.
+
+### 7. Comparison charts fail or mislead
+**High** · Sources: CR11, CR13, CR14, CR15, B9 · Check: Ran (first two), Read (last two) · Batch 1
+
+| Problem | Where | Fix |
+|---|---|---|
+| One comparison with no data removes the whole chart | `src/main.js:217-231` | Treat it as a partial failure; stop only if the primary fails |
+| A blank row blocks loading, because the cleanup click only triggers the "Remove?" prompt | `src/ui/series.js:36` | Call `removeComparisonSeriesRow` directly and save settings |
+| If the primary fails, the title pairs its parameter with another site's data. A warning is shown, but the title is still wrong. | `src/main.js:276, 304-306` | Take the title, site panel and method lookup from the data that loaded |
+| With mixed units, every comparison uses the right axis | `src/ui/chart.js:61-64` | Choose the axis by unit; limit charts to two units |
+
+### 8. On phones, Load Data and the map are off screen
+**High** · Sources: CR20, S1 · Check: Ran · Batch 2
+
+**Where:** `src/style.css:141-165`
+
+**Problem:** At 375×667 the sidebar is 902 px tall. Load Data starts at 857 px, the map at 902 px, and the page does not scroll. Collapsing the sidebar is the only way to reach the map.
+
+**Fix:** Cap the sidebar height on narrow screens so its contents scroll, or start it collapsed. Check at 375×667 and in landscape.
+
+### 9. A gage from "Visible in map" loads only once
+**High** · Sources: CR2, CR28, B4 · Check: Ran · Batch 2
+
+**Where:** `src/main.js:44-52, 332`
+
+**Problem:** Loading clears the only place the selection was stored, so the next Load Data fails with "Please select a stream gage". Gages picked from either list are saved with an empty site number and are lost on refresh.
+
+**Fix:** Copy the resolved site number into `#siteNumber` before clearing the list, and save that value.
+
+### 10. Choosing a state can do nothing
+**High** · Sources: CR10, CR18, B5, S6 · Check: Ran · Batch 2
+
+**Where:** `src/ui/controls.js:131`, `src/ui/browseMap.js:198-205, 500-504`
+
+**Problem:** Once the map lists visible gages, choosing a state in the sidebar makes no request. Separately, a jump from Florida to Texas showed "0 gages in Texas" at 1280×600 and 1024×560, but worked at 1280×800.
+
+**Fix:** Leave viewport mode when the user explicitly picks a state. Set the state filter before moving the map, in both the dropdown and outline paths.
+
+### 11. The app picks discontinued parameters
+**High** · Sources: CR3, B7 · Check: Live · Batch 2
+
+**Where:** `src/api/usgs.js` (`fetchAvailableParameters`), `src/ui/controls.js:202-221`
+
+**Problem:** The app ignores `end_date`. At site 03086500, streamflow ended in 1993 while gage height is current, so the app picks streamflow and shows "No data".
+
+**Fix:** Read `end_date`, use the latest date for each parameter, and prefer active ones. Label or list ended parameters last, because their history is still useful.
+
+### 12. Parameter detection can block the app
+**High** · Sources: CR26, CR31, CR33, B10 (part) · Check: Read, Live (404) · Batch 2
+
+**Where:** `src/main.js:499-508, 628`, `src/api/usgs.js` (`fetchAvailableParameters`), `src/ui/controls.js:224-239`
+
+| Problem | Fix |
+|---|---|
+| A slow request holds up the landing map; there is no timeout | Open the map without waiting; add timeouts here and in `fetchSitesForState` |
+| After a failure, defaults appear 2 s later, when the load has already stopped | Apply defaults before returning; use the saved parameter if known |
+| A mistyped site number returns 404 and is offered default parameters | Treat 404 as "site not found" |
+
+### 13. Timeout, rate-limit and offline messages never appear
+**High** · Sources: CR9, B1 · Check: Ran (cancelled load), Read (others) · Batch 2
+
+**Where:** `src/main.js:211, 352, 383-400`
+
+**Problem:** `Promise.allSettled` never rejects, so every failure becomes "All series failed to load". A cancelled load can write that error over the newer load.
+
+**Fix:** Rethrow the first original error when nothing succeeds. Return silently if a newer load has started, and do not let the old one re-enable the button.
+
+### 14. Extra sensors at a site are ignored
+**High** · Sources: CR8, B8 · Check: Live, Read · Batch 3
+
+**Where:** `src/utils/parse.js:39`, `src/main.js:262-271`, `src/ui/browseMapConditions.js:32`, `src/ui/stats.js:220`
+
+**Problem:** USGS returns sensors as several `values[]` entries, but only the first is read. Site 14211400 returned four. On the day checked only the first had data, so the effect depends on the site.
+
+**Fix:** Treat each entry as a selectable method and prefer one with data. Design this with the migration, because the new API identifies series differently.
+
+---
+
+## Medium
+
+| # | Problem | Where | Fix | Sources | Check | Batch |
+|---|---|---|---|---|---|---|
+| 15 | Times and dates are wrong or unlabelled: tooltips show the viewer's time with the gage's offset, presets use UTC dates, CSV times are unlabelled UTC, popups show EST for summer CDT | `src/ui/chart.js:20, 150`; `src/ui/controls.js:35-49`; `src/main.js:92`; `src/ui/browseMapPopup.js:24` | Show one stated time zone; build dates from local values; rename the CSV column `datetime_utc` (**affects anyone parsing the CSV**) | CR7, 21, 38, 53, B11 | Read | 3 |
+| 16 | Failed map requests look like real results and are not retried; another state's success hides the error; zero or negative gage height shows "Not flowing" | `src/ui/browseMapConditions.js:67, 79, 139, 150`; `src/ui/browseMap.js:684-692` | Track failure as its own status and retry; apply "Not flowing" only to streamflow and decide how to show negative flow | CR27, 44, 59, B12 | Read | 3 |
+| 17 | Damaged saved settings or watchlists stop the map from opening | `src/main.js:623, 632`; `src/api/watchlist.js` (`loadWatchlistData`) | Use `CSS.escape`; validate stored values and skip bad entries | CR45, 56, B10 | Ran | 2 |
+| 18 | One failed Leaflet download breaks maps until reload | `src/ui/map.js:14-56` | Clear the cached promise on failure; show one error message | CR25, B10 | Read | 2 |
+| 19 | Late responses can show the wrong state's gages, duplicate markers, another site's parameters or a broken map | `src/ui/controls.js:148, 241`; `src/ui/browseMap.js:295-303, 689` | Number each operation and ignore outdated responses | CR22, 23, 24, 29, B13 | Read | Backlog |
+| 20 | Unreadable watchlists are treated as empty, then overwritten; save failures are silent; there is no export | `src/api/watchlist.js` (`loadWatchlistData`, `_saveWatchlistData`) | Copy unreadable data to a backup key; report save failures; add JSON export and import | O2 | Read | 4 |
+| 21 | Panel colors for high and low flow are the reverse of the map's | `src/style.css:627-633`; `src/ui/browseMap.js:83-94` | Use one shared palette and check text contrast | CR48, B16 | Read | 1 |
+| 22 | Searching with a state filter on empties the map and hides Clear filter; Clear filter leaves the state selected and does not load neighbors | `src/ui/browseMapPopup.js:93-117`; `src/ui/browseMap.js:795-801` | Clear the filter on a successful search; reset the dropdown and outline; call `_loadVisibleStates()` | CR19, 34, 35 | Read | Backlog |
+| 23 | Back to Map disappears after a failed load, or returns to an old position | `src/main.js:54, 515-532`; `src/ui/browseMap.js:145-229` | Show the button whenever a position is saved; update both saved positions together | CR32, 37 | Read | Backlog |
+| 24 | Zoom buttons and wheel zoom keep separate states, so the chart jumps | `src/ui/chart.js:25, 29` | Apply the buttons to `_chartState.svg` | CR6, B15 | Read | Backlog |
+| 25 | Keyboard focus can enter the closed watchlist drawer | `src/style.css`, `.watchlist-drawer` | Add `.watchlist-drawer[hidden] { display: none; }`; check the opening animation | CR64, C5 | Ran | 2 |
+| 26 | A failed method switch replaces the chart, but export still uses the old method; a successful one leaves the old quality notice | `src/main.js:139-155` | Parse first, commit only on success, refresh the notice | CR41 | Read | Backlog |
+| 27 | Map and panel use different ranking rules: the map needs P10 and P25, the panel P25 and P75 | `src/ui/browseMapConditions.js:119`; `src/utils/parse.js:108` | Use one shared statistics parser | C1 | Read | 3 |
+| 28 | Nobody is alerted when the site breaks | Whole app | Add a scheduled job that checks the site and each USGS endpoint | O1 | Read | 4 |
+| 29 | Main user flows have almost no tests (22% line coverage) | `tests/` | Add tests with each batch, then one browser smoke test in CI | T1 | Report | All, 4 |
+| 30 | No tests on pull requests, no branch protection, outdated Actions, no rollback steps | `.github/workflows/deploy.yml` | Test pull requests, protect `main`, update and pin Actions, turn on Dependabot and secret scanning, document rollback | O3, D2 | Read (workflow), Report | 4 |
+
+---
+
+## Low
+
+| # | Problem | Where | Fix | Sources | Check | Batch |
+|---|---|---|---|---|---|---|
+| 31 | Chart does not resize with the window or sidebar | `src/ui/chart.js:212` | Add a `ResizeObserver`; also call the map's `invalidateSize()` | CR39 | Read | Backlog |
+| 32 | Star goes stale after removing an entry, switching lists or deleting a list | `src/ui/watchlistDrawer.js` | Call `updateWatchlistStar` after each | CR40 | Read | Backlog |
+| 33 | DC and Puerto Rico are missing from the sidebar; inset clicks do not update it | `src/constants.js`; `src/ui/browseMap.js:572, 618` | Add both areas; call `_onMapStateSelect` from the insets | CR36, 61 | Read | Backlog |
+| 34 | Out-of-date map details: popup stuck on "Loading", old status text, list ignores the name filter | `src/ui/browseMap.js:662, 825, 945` | Refresh the open popup, status and list when data or filters change | CR57, 58, 60 | Read | Backlog |
+| 35 | Chart polish: bands end at midnight, tooltip overflows and flickers, repeated dates on short ranges, legend overlap | `src/utils/stats.js:38-50`; `src/ui/chart.js:154, 178, 225, 337, 463, 538` | Extend bands to the end; flip the tooltip near the edge; ignore pointer events on `.stats-line`; show hours on short ranges; measure the legend | CR47, 49, 50, 51, 52 | Read | Backlog |
+| 36 | CSV may garble units in Excel; the "Restored" notice lingers | `src/main.js:97, 634` | Add a byte order mark; hide the notice when detection starts | CR54, 55 | Read | Backlog |
+| 37 | On February 29 most gages lose their ranking (next in 2028). Site 03159540 has 60 years for Feb 28 but 15 for Feb 29. | `src/utils/stats.js:63` | Use the February 28 count and percentiles, or scale the minimum | CR43, S4 | Live, Read | Backlog |
+| 38 | Unescaped saved value reaches the page. Needs tampered storage, which other projects on the same github.io address could write. | `src/main.js:219, 250` | Wrap both calls in `escapeHtml`; accept only known parameter codes from storage | CR46, B14 | Read | 4 |
+| 39 | 9 vulnerable development packages; none reach visitors | `package-lock.json` | Run `npm audit fix`, then upgrade Vitest separately. Do not use `--host` with the dev server until then. | D1, F1 | Ran | 4 |
+| 40 | Maps, search and fonts rely on third parties with no fallback; searches are not cached | `src/ui/map.js:22-47`; `src/ui/browseMapPopup.js:77-85`; `index.html:9` | Bundle Leaflet, cache searches, self-host fonts | O4 | Read, Report | Backlog |
+| 41 | Each site change leaks a mini-map | `src/ui/map.js:78-82` | Call `_miniMap?.remove()` first | CR63 | Read | Backlog |
+| 42 | Dead code, including the "Additional Available Parameters" panel, which can never appear | `src/ui/stats.js:214`; `src/ui/browseMap.js:7-11, 880-894`; `usgs-streamflow-dashboard.html` | Remove it; finish or delete the panel; add a linter | CR62, C3 | Read | Backlog |
+| 43 | Large modules with shared state, inconsistent versions and docs, no license | `src/ui/browseMap.js`, `src/main.js`, docs | Refactor only after tests exist; refresh docs; choose a license | C2, C4 | Report | Backlog |
+| 44 | **Unconfirmed:** percentiles may come from the wrong sensor. The code overwrites by date, but the 3 sites checked have one series each. | `src/utils/parse.js:114`; `src/ui/browseMapConditions.js:120` | Group statistics by series during the migration | CR42, S3 | Live | 3 |
+
+**Still unconfirmed:** S2 (percentiles may fail from January 11) and S5 (large states may trigger rate limits). The migration replaces both request paths.
+
+---
+
+## Corrections to the source reports
+
+- **F1 suggests a version that is too low.** It names vite 6.4.2, but advisories cover everything up to 6.4.5. Use 6.4.6 or later.
+- **D1 step 1 works as described.** In a scratch copy, `npm audit fix` installed vite 6.4.6, cleared 6 of the 9 packages and left `package.json` unchanged. The other 3 (`vitest`, `@vitest/mocker`, `tinypool`) need a major Vitest upgrade, which has not been tried.
+- **CR30 is worse than reported.** See item 3.
+- **CR12 is missing from the audit**, though it affects a main flow.
+- **S1, S4 and S6 are now confirmed.** S6 depends on window size.
+
+---
+
+## Remediation plan
+
+Each batch gets its own commits. Each behavior fix gets a test that fails before the fix and passes after it.
+
+| Batch | Items | Timing |
+|---|---|---|
+| 1. Wrong data | 2, 3, 4, 5, 6, 7, 21 | First |
+| 2. Blocked tasks | 8, 9, 10, 11, 12, 13, 17, 18, 25 | Before January 11 |
+| 3. USGS migration | 1, 14, 15, 16, 27, 44 | **Live before January 25** |
+| 4. Safeguards | 20, 28, 29, 30, 38, 39 | Watchlist export before any change of web address |
+| Backlog | 19, 22, 23, 24, 26, 31–37, 40–43 | After the migration |
+
+### Batch 1: wrong data
+
+Mostly small fixes in `main.js`, `chart.js`, `controls.js` and `series.js` that survive the migration. Item 4 is the largest, because nulls affect scales, statistics and exports.
+
+**Done when:**
+- Panning never changes the selected gage.
+- A gage is never rated against another gage's history.
+- Outages appear as gaps, with their quality notices.
+- Bands stay aligned with the line at every zoom level.
+- The chosen parameter survives leaving the site number box.
+- Comparison titles and axes match the data shown.
+
+### Batch 2: blocked tasks
+
+**Done when:**
+- The main flow works at 375×667.
+- The same gage can be loaded twice and is restored after a refresh.
+- Choosing a state always loads it, including distant states in short windows.
+- Timeout, 403, 404 and offline failures each show their own message.
+- The map opens even if detection hangs or saved data is damaged.
+
+### Batch 3: USGS migration
+
+1. **Settle the rate limit question** (see [Decisions](#decisions-needed)).
+2. **Move all requests and parsing into `src/api/`**, with no change in behavior. This also fixes item 27.
+3. **Record sample responses** from both services and write tests against them.
+4. **Replace each endpoint:**
+
+   | Today | Replacement |
+   |---|---|
+   | `/iv` for charts | `continuous` (maximum 3 years per query) |
+   | `/iv` for map conditions | `latest-continuous` |
+   | `/site` for gage lists | `monitoring-locations` |
+   | `/site` for parameters | `time-series-metadata` |
+   | `/stat` | Statistics API (`/statistics/v0`, labelled beta) |
+
+5. **Compare old and new values** for a sample of sites while the old service still works.
+6. **Add a user notice** if the migration will not be live by January 25.
+
+**Known differences, from the audit:**
+- Times arrive in UTC without the site's offset, which affects item 15.
+- Missing values are `null`, not `-999999`. The null handling from item 4 should carry over.
+- Method descriptions are not currently available, which affects item 14.
+- `latest-continuous` returns one reading, but the map's trend arrow needs two.
+
+**Done when:** the app makes no requests to `waterservices.usgs.gov`, and charts, gage lists, parameters, map conditions and percentiles all work on the new APIs.
+
+### Batch 4: safeguards
+
+Steps 1 and 2 do not depend on the migration and can be done earlier.
+
+1. Run `npm audit fix`, then try the Vitest upgrade separately.
+2. Escape the saved parameter name (item 38).
+3. Add watchlist backup, export and import.
+4. Run tests on pull requests, update the Actions and add a browser smoke test.
+5. Add the scheduled site and API check.
+6. Change the GitHub settings: branch protection, Dependabot and secret scanning. **The repository owner needs to do or approve this.**
+
+---
+
+## Decisions needed
+
+| Decision | Why it matters | Recommendation |
+|---|---|---|
+| How to handle USGS rate limits | USGS publishes no number for use without a key, and a key in this app would be visible to everyone. One request without a key worked and showed no limit. If the limit is too low, the app needs a small proxy server, which changes its hosting. | Email `wdfn@usgs.gov` now |
+| Which time zone to show (item 15) | Affects tooltips, axis, popups and exports | The gage's local time, clearly labelled |
+| Renaming the CSV time column (item 15) | Breaks scripts that read `datetime` | Rename it and note the change in the README |
+| Finish or delete the additional parameters panel (item 42) | It has never been able to appear | Delete it unless you want the feature |
+| License (item 43) | Others have no stated right to reuse the code | Repository owner's choice |
