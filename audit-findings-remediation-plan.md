@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-28
 - **Code reviewed:** `src/` as of `827ea73` on `review-full-audit` (unchanged since `3e6f10c`)
-- **Status:** batches 1 and 2 are done on the local branches `fix-batch-1-wrong-data` and `fix-batch-2` (not merged or deployed). Batch 3 is in progress on `fix-batch-3`. Batch 4 has not started.
+- **Status:** batches 1 and 2 are done on the local branches `fix-batch-1-wrong-data` and `fix-batch-2` (not merged or deployed). Batch 3 is done on `fix-batch-3` (not merged or live). Batch 4 has not started. **To resume, see [Next steps](#next-steps).**
 
 This document merges three reports into one deduplicated list, ordered by risk to users:
 
@@ -28,6 +28,24 @@ This document merges three reports into one deduplicated list, ordered by risk t
 | Live | Checked against the real USGS service |
 | Read | Confirmed by reading the code |
 | Report | Taken from the source report and not rechecked |
+
+---
+
+## Next steps
+
+As of 2026-12-29. All work is in local commits; nothing has been pushed.
+
+**Claude, next session:** start batch 4.
+1. Create a branch off `fix-batch-3`. Make local commits only.
+2. Do step 3 first: watchlist backup, export and import. Keep a copy of the saved data before damaged entries are dropped.
+3. Do steps 1, 2, 4 and 5 of [Batch 4](#batch-4-safeguards). Step 6 needs the owner.
+
+**Owner:**
+1. Now: reply to the USGS email with question 3 from `usgs-rate-limit-email.txt` (early 429 errors). Also ask whether one key may serve a public app through a proxy.
+2. By about January 11: check for a USGS reply. Go live without a proxy unless one of the conditions in [Rate limits and API key](#rate-limits-and-api-key) is met.
+3. **Before January 25:** approve pushing and merging batches 1 to 3, so batch 3 is live.
+4. Right after merging: run `gh workflow run deploy.yml` and look for warnings about states that were not updated. This run also shows how USGS treats several hundred requests with a key.
+5. Update any scripts that read the CSV `datetime` column; it is now `datetime_utc`.
 
 ---
 
@@ -286,11 +304,11 @@ Mostly small fixes in `main.js`, `chart.js`, `controls.js` and `series.js` that 
 **Status:** written and tested on `fix-batch-3` on 2026-12-29; **not merged or live**. The map (Delaware, with and without its daily file), a chart, the sensor buttons and the CSV were checked in Chrome. Not checked: comparison charts with real data, other states in the browser, and the scheduled workflow, which can only run from `main`.
 
 **Before it goes live:**
-1. Decide whether the limit without a key is acceptable (next paragraph).
+1. Decided 2026-12-29: go live without a proxy, despite the unreliable limit (next paragraph).
 2. Done 2026-12-29: the owner saved the key as the `USGS_API_KEY` secret. The first daily run will show whether it works.
 3. After merging, run `gh workflow run deploy.yml` and look for warnings about states that were not updated.
 
-**The limit without a key is unreliable.** The published limit is 1,000 requests an hour, but on 2026-12-28 USGS refused requests after roughly 125 in an hour, and later after only a few. The address of the API leads to several servers that seem to count separately: within seconds, some refused (`x-ratelimit-remaining: 0`, `retry-after` from 18 to 2,341 seconds) while others answered. The cause is not known. This meets the plan's condition for reconsidering a proxy (see [Rate limits and API key](#rate-limits-and-api-key)); the draft email to USGS asks about it. After a 429 the app sends nothing for 5 minutes, although another server might have answered. Browsers cannot read `retry-after`.
+**The limit without a key is unreliable.** The published limit is 1,000 requests an hour, but on 2026-12-28 USGS refused requests after roughly 125 in an hour, and later after only a few. The address of the API leads to several servers that seem to count separately: within seconds, some refused (`x-ratelimit-remaining: 0`, `retry-after` from 18 to 2,341 seconds) while others answered. The cause is not known. The owner reconsidered a proxy because of this and decided to launch without one (see [Rate limits and API key](#rate-limits-and-api-key)). Question 3 in the draft email asks about it, but has not been sent. After a 429 the app sends nothing for 5 minutes, although another server might have answered. Browsers cannot read `retry-after`.
 
 **Requests measured in Chrome:** Delaware map, 5 without the daily file and 1 with it. One chart, 4.
 
@@ -341,7 +359,9 @@ Mostly small fixes in `main.js`, `chart.js`, `controls.js` and `series.js` that 
 
 ### Rate limits and API key
 
-**Decision (2026-12-28):** visitors' browsers call USGS directly without a key. A daily GitHub Actions job uses a private key to prepare the percentiles, the heaviest requests. There is no proxy for now. All of it is built (see the batch 3 status).
+**Decision (2026-12-28):** visitors' browsers call USGS directly without a key. A daily GitHub Actions job uses a private key to prepare the percentiles, the heaviest requests. All of it is built (see the batch 3 status).
+
+**Proxy decision (2026-12-29, confirmed by the owner):** launch without a proxy. Add one only if needed, and only as a fallback: the app keeps calling USGS directly and uses the proxy after a 429.
 
 **Why:** without a key, USGS counts requests per IP address, so each visitor has their own allowance. With a key, it counts per key, so a key behind a proxy would share 1,000 requests an hour among all visitors.
 
@@ -350,10 +370,12 @@ Mostly small fixes in `main.js`, `chart.js`, `controls.js` and `series.js` that 
 | No key, no proxy, no daily job | Simplest, but percentiles could use up the unpublished limit. This is the fallback when the daily file is missing. |
 | Key in the page | Ruled out: anyone can copy it, all visitors share it, and USGS says not to share keys |
 | Visitor enters their own key | Possible later backup |
-| Proxy with a key | Deferred: it is a service to run and secure, and only helps if it reuses responses |
+| Proxy with a key | Only as a fallback, if needed: it is a service to run and secure, and only helps if it reuses responses |
 | **Daily job with a key** | **Chosen** |
 
-**Move to a proxy if** USGS says the limit without a key is below about 100 requests an hour (a rough cutoff), visitors regularly get 429 errors, or USGS starts requiring keys.
+**Add the fallback proxy if** USGS says the limit without a key is below about 100 requests an hour (a rough cutoff), visitors regularly get 429 errors, or USGS starts requiring keys. In that last case, all requests would have to go through it.
+
+**What a proxy would need:** a host such as Cloudflare Workers (free up to 100,000 requests a day, then from $5 a month), probably an owned domain, a second USGS key, a list of allowed requests, a limit per visitor, and a small change in `src/api/request.js` and `src/api/waterdata.js`. `USGS_API_BASE` alone would send every request through it. All visitors would share about 1,000 requests an hour, or roughly 250 new charts. It might not stop the early 429 errors, because their cause is unknown and requests with a key have not been tested.
 
 **To build:**
 1. A script that gets percentiles for all gages in batches of 50 and writes one static file per state. Include several days ahead, so a late or failed run does little harm.
@@ -408,7 +430,7 @@ GitHub limits: scheduled workflows run only from the default branch, can run lat
 
 | Decision | Why it matters | Recommendation |
 |---|---|---|
-| How to handle USGS rate limits (**decided 2026-12-28**) | Decides whether the app needs a server | No key for live requests, plus a daily job with a key for percentiles. See [Rate limits and API key](#rate-limits-and-api-key). |
+| How to handle USGS rate limits (**decided 2026-12-28, proxy confirmed 2026-12-29**) | Decides whether the app needs a server | No key for live requests, plus a daily job with a key for percentiles. No proxy at launch; add one only as a fallback if needed. See [Rate limits and API key](#rate-limits-and-api-key). |
 | Which time zone to show (item 15) | Affects tooltips, axis, popups and exports | The gage's local time, clearly labelled |
 | Renaming the CSV time column (item 15) | Breaks scripts that read `datetime` | Rename it and note the change in the README |
 | Finish or delete the additional parameters panel (item 42) | It has never been able to appear | Delete it unless you want the feature |
