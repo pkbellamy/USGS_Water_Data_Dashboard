@@ -398,17 +398,18 @@ function _addNameFilterControl() {
     _map.addControl(new NameFilterControl());
 }
 
-/** Streamflow-condition legend — bottom-right corner. */
+/** Streamflow-condition legend — bottom-right corner. Starts folded on narrow maps, which it would cover. */
 function _addLegend() {
     const L = window.L;
     const LegendControl = L.Control.extend({
         options: { position: 'bottomright' },
         onAdd() {
-            const div = L.DomUtil.create('div', 'bm-legend');
+            const div = L.DomUtil.create('details', 'bm-legend');
+            div.open  = document.getElementById('browseMapContainer').clientWidth >= 600;
             L.DomEvent.disableClickPropagation(div);
             L.DomEvent.disableScrollPropagation(div);
             div.innerHTML =
-                '<div class="bm-legend-title">Streamflow Condition</div>' +
+                '<summary class="bm-legend-title">Streamflow Condition</summary>' +
                 CONDITION_LEGEND.map(([key, label, range]) => {
                     const { fill, border } = CONDITION_COLORS[key];
                     return `<div class="bm-legend-row">` +
