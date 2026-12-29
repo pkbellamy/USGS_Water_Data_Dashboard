@@ -86,6 +86,10 @@ export const SERIES_COLORS = [
     '#6d28d9',  // 10 violet
 ];
 export const FETCH_TIMEOUT_MS = 30_000;
+// Gage lists for a whole state are slow: 5-25 s before the USGS shutdown delays
+export const SITE_LIST_TIMEOUT_MS = 60_000;
+// A parameter with no readings for this many days is treated as discontinued
+export const PARAM_ACTIVE_DAYS = 30;
 export const STORAGE_KEY      = 'usgs_dashboard_settings';
 export const WATCHLIST_KEY    = 'usgs_watchlist';
 export const MAX_SERIES       = 10;

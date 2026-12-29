@@ -2,6 +2,7 @@
 // Drives main.js against the real page markup with the network and maps faked.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { loadPage, deferred, flush, makeLocalStorage } from './helpers.js';
+import { openBrowseMap } from '../src/ui/browseMap.js';
 
 const api = {
     fetchSiteTimeSeries: vi.fn(),
@@ -77,22 +78,30 @@ function serve(table) {
     });
 }
 
-beforeEach(async () => {
-    vi.stubGlobal('localStorage', makeLocalStorage());
+/** Load the page as after a refresh; anything put in localStorage beforehand is restored. */
+async function startApp() {
     loadPage();
     Object.defineProperty(el('chart'), 'clientWidth', { value: 700, configurable: true });
-    Object.values(api).forEach(fn => fn.mockReset());
-    const codes = ['00060', '00065', '00010', '00400'];
-    api.fetchAvailableParameters.mockResolvedValue(new Map(codes.map(c => [c, { name: c, unit: 'u' }])));
-    api.fetchPercentileStats.mockResolvedValue(null);
-
     // Call init directly so that inits from earlier tests' module copies never run
     vi.resetModules();
     const spy = vi.spyOn(document, 'addEventListener').mockImplementation(() => {});
     await import('../src/main.js');
     const init = spy.mock.calls.find(([type]) => type === 'DOMContentLoaded')[1];
     spy.mockRestore();
-    await init();
+    init();
+    await flush();
+}
+
+const save  = settings => localStorage.setItem('usgs_dashboard_settings', JSON.stringify(settings));
+const saved = () => JSON.parse(localStorage.getItem('usgs_dashboard_settings'));
+
+beforeEach(async () => {
+    vi.stubGlobal('localStorage', makeLocalStorage());
+    Object.values(api).forEach(fn => fn.mockReset());
+    const codes = ['00060', '00065', '00010', '00400'];
+    api.fetchAvailableParameters.mockResolvedValue(new Map(codes.map(c => [c, { name: c, unit: 'u' }])));
+    api.fetchPercentileStats.mockResolvedValue(null);
+    await startApp();
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -260,5 +269,126 @@ describe('comparison charts', () => {
         await clickLoad();
         expect(document.querySelectorAll('[class*=line-series-]')).toHaveLength(2);
         expect(text('multipleSeriesNotice')).toContain('1 / pH (a chart can show only 2 units)');
+    });
+});
+
+// ── Gages picked from a list ──────────────────────────────────────────────────
+
+describe('a gage from the "Visible in map" list', () => {
+    beforeEach(async () => {
+        serve({ '01|00060': response('01', '00060', [1, 2]) });
+        mapCallbacks.onViewport([{ code: '01', name: 'Alpha' }], 1);
+        el('siteSelect').value = '01';
+        el('siteSelect').dispatchEvent(new Event('change'));
+        await flush();
+    });
+
+    it('can be loaded twice', async () => {
+        await clickLoad();
+        await clickLoad();
+        expect(api.fetchSiteTimeSeries.mock.calls.map(c => c[0])).toEqual(['01', '01']);
+        expect(text('chartTitle')).toBe('Streamflow — Site 01');
+    });
+
+    it('is saved as soon as it is picked, and restored after a refresh', async () => {
+        expect(saved().siteNumber).toBe('01');
+        await clickLoad();
+        await startApp();
+        expect(el('siteNumber').value).toBe('01');
+        expect(el('parameterSelect').value).toBe('00060');
+    });
+});
+
+// ── Starting up ───────────────────────────────────────────────────────────────
+
+describe('starting with saved settings', () => {
+    beforeEach(() => openBrowseMap.mockClear());
+
+    it('opens the map while parameter detection is still running', async () => {
+        const detection = deferred();
+        api.fetchAvailableParameters.mockReturnValueOnce(detection.promise);
+        save({ siteNumber: '1', parameterCode: '00065' });
+        await startApp();
+        expect(openBrowseMap).toHaveBeenCalledTimes(1);
+
+        detection.resolve(new Map([['00060', { unit: 'u' }], ['00065', { unit: 'u' }]]));
+        await flush();
+        expect(el('parameterSelect').value).toBe('00065');
+        expect(text('paramRestoreNotice')).toBe('Restored: Gage Height');
+    });
+
+    it('leaves a gage picked during detection alone', async () => {
+        api.fetchAvailableParameters.mockReturnValueOnce(new Promise(() => {}));
+        serve({ '2|00060': response('2', '00060', [1, 2]) });
+        save({ siteNumber: '1', parameterCode: '00065' });
+        await startApp();
+        mapCallbacks.onSelect('2');
+        await flush();
+        expect(text('chartTitle')).toBe('Streamflow — Site 2');
+        expect(shown('paramRestoreNotice')).toBe(false);
+    });
+
+    it.each([
+        ['a parameter code that breaks a CSS selector', { siteNumber: '1', parameterCode: '"]' }],
+        ['bad comparison entries', { siteNumber: '1', seriesConfig: [null, 5, { siteNumber: '2', paramCode: '00065' }] }],
+        ['values of the wrong type', { siteNumber: {}, startDate: 5, seriesConfig: 'x' }],
+    ])('opens the map despite %s', async (_, settings) => {
+        save(settings);
+        await startApp();
+        expect(openBrowseMap).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens the map despite a damaged watchlist', async () => {
+        localStorage.setItem('usgs_watchlist', JSON.stringify({ version: 2, activeListId: 'a', lists: [null, { id: 'a' }] }));
+        await startApp();
+        el('watchlistBtn').click();
+        expect(openBrowseMap).toHaveBeenCalledTimes(1);
+        expect(text('watchlistDrawerBody')).toContain('This list is empty');
+    });
+});
+
+// ── Failures ──────────────────────────────────────────────────────────────────
+
+describe('when loading fails', () => {
+    const failure = async (kind, message, note) => {
+        const { RequestError } = await import('../src/api/request.js');
+        return new RequestError(kind, message, note);
+    };
+
+    it('shows the original reason, not a generic one', async () => {
+        serve({ '1|00060': await failure('timeout', 'USGS did not answer', 'timed out'), '2|00060': new Error('later') });
+        await enterSite('1');
+        addComparison('2', '00060');
+        await clickLoad();
+        expect(text('chart')).toContain('USGS did not answer');
+        expect(text('chart')).toContain('Retry');
+        expect(el('fetchData').disabled).toBe(false);
+    });
+
+    it('gives the reason for each comparison left out', async () => {
+        serve({ '1|00060': response('1', '00060', [1, 2]), '2|00060': await failure('denied', 'x', 'refused by USGS') });
+        await enterSite('1');
+        addComparison('2', '00060');
+        await clickLoad();
+        expect(text('multipleSeriesNotice')).toContain('2 / Streamflow (refused by USGS)');
+    });
+
+    it('says so when the site does not exist', async () => {
+        api.fetchAvailableParameters.mockRejectedValue(await failure('not-found', 'x'));
+        el('siteNumber').value = '99999999';
+        el('siteNumber').dispatchEvent(new Event('blur'));
+        await clickLoad();
+        expect(text('chart')).toContain('USGS has no site 99999999');
+        expect(api.fetchSiteTimeSeries).not.toHaveBeenCalled();
+    });
+
+    it('still loads a gage picked on the map when detection fails', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        api.fetchAvailableParameters.mockRejectedValue(new Error('HTTP 500'));
+        serve({ '1|00060': response('1', '00060', [1, 2]) });
+        mapCallbacks.onSelect('1');
+        await flush();
+        expect(text('chartTitle')).toBe('Streamflow — Site 1');
+        vi.restoreAllMocks();
     });
 });

@@ -1,4 +1,5 @@
-import { PARAMETERS, getParamLabel, FETCH_TIMEOUT_MS } from '../constants.js';
+import { PARAMETERS, getParamLabel, SITE_LIST_TIMEOUT_MS } from '../constants.js';
+import { request } from './request.js';
 import { parseRdbPercentiles, parseRdbRows } from '../utils/parse.js';
 
 /**
@@ -21,8 +22,7 @@ const BASE_SITE = 'https://waterservices.usgs.gov/nwis/site/';
 
 /**
  * Fetch instantaneous-values data for one series.
- * Returns the parsed JSON response.
- * Throws on HTTP error; propagates AbortError for caller to handle.
+ * Returns the parsed JSON response. Rejects as described for request().
  */
 export async function fetchSiteTimeSeries(siteNumber, parameterCode, startDate, endDate, signal) {
     const url = `${BASE_IV}?format=json` +
@@ -32,19 +32,13 @@ export async function fetchSiteTimeSeries(siteNumber, parameterCode, startDate, 
         `&parameterCd=${encodeURIComponent(parameterCode)}` +
         `&siteStatus=all`;
 
-    const response = await fetch(url, { signal });
-    if (!response.ok) {
-        if (response.status === 403) {
-            throw new Error(`Access denied (403) for site ${siteNumber}. The USGS API may be rate limiting or the date range is too large.`);
-        }
-        throw new Error(`HTTP error! status: ${response.status} - ${response.statusText}`);
-    }
-    return response.json();
+    return request(url, r => r.json(), { signal });
 }
 
 /**
  * Fetch available IV parameters for a site using the Site Service metadata endpoint.
- * Returns a Map of paramCode → { name, unit } for known parameters only.
+ * Returns a Map of paramCode → { name, unit, endDate } for known parameters only.
+ * endDate is the latest reading ("YYYY-MM-DD") from any sensor, or null if not given.
  * Returns an empty Map if the site has no data or no recognized parameters.
  * Uses RDB metadata (bytes) rather than full IV data (MB).
  */
@@ -53,23 +47,25 @@ export async function fetchAvailableParameters(siteNumber, signal) {
         `&sites=${encodeURIComponent(siteNumber)}` +
         `&outputDataTypeCd=iv&siteStatus=all`;
 
-    const response = await fetch(url, { signal });
-    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-
-    const rdb = parseRdbRows(await response.text());
+    const rdb = parseRdbRows(await request(url, r => r.text(), { signal }));
     if (!rdb) return new Map();
 
     const parmIdx = rdb.headers.indexOf('parm_cd');
     if (parmIdx === -1) return new Map();
+    const endIdx = rdb.headers.indexOf('end_date');
 
     const result = new Map();
     for (const cols of rdb.rows) {
         const code = cols[parmIdx]?.trim();
-        if (code && PARAMETERS[code] && !result.has(code)) {
-            result.set(code, {
-                name: getParamLabel(code),
-                unit: PARAMETERS[code].unit,
-            });
+        if (!code || !PARAMETERS[code]) continue;
+        const endDate = cols[endIdx]?.trim() || null;
+        const known   = result.get(code);
+        if (!known) {
+            result.set(code, { name: getParamLabel(code), unit: PARAMETERS[code].unit, endDate });
+        } else if (!known.endDate || !endDate) {
+            known.endDate = null;   // a sensor without an end date may still be running
+        } else if (endDate > known.endDate) {
+            known.endDate = endDate;
         }
     }
     return result;
@@ -124,10 +120,7 @@ async function _doFetchSitesForState(stateCd) {
         `&stateCd=${encodeURIComponent(stateCd)}` +
         `&hasDataTypeCd=iv&siteStatus=active&siteTypeCd=ST,ST-CA,ST-DCH,ST-TS`;
 
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-
-    const rdb = parseRdbRows(await response.text());
+    const rdb = parseRdbRows(await request(url, r => r.text(), { timeoutMs: SITE_LIST_TIMEOUT_MS }));
     if (!rdb) throw new Error('No sites found for this state.');
 
     const { headers, rows } = rdb;

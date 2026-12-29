@@ -1,19 +1,19 @@
-import { STATE_NAMES, PARAMETERS, getParamLabel } from '../constants.js';
+import { STATE_NAMES, PARAMETERS, PARAM_ACTIVE_DAYS, getParamLabel, getParamUnit } from '../constants.js';
 import { escapeHtml } from '../utils/format.js';
 import { fetchAvailableParameters, fetchSitesForState } from '../api/usgs.js';
 import { addComparisonSeriesRow, refreshAddSeriesBtn } from './series.js';
 
 // ── Naming convention ─────────────────────────────────────────────────────────
-// `_` prefix: module-private state (_fallbackTimer, _detectController, _onStateSelect,
+// `_` prefix: module-private state (_detectController, _onStateSelect,
 // _viewportMode, _viewportLabelEl). Exported functions (populateStates,
 // loadSitesForState, …) have no prefix — they are consumed by main.js.
 // Internal-only helpers would use `_` if added.
 
 // ── Module state ──────────────────────────────────────────────────────────────
-let _fallbackTimer    = null;  // pending setTimeout ID for parameter detection fallback
 let _detectController = null;  // AbortController for the in-flight fetchAvailableParameters call
 let _detectPromise    = null;  // settles when the in-flight detection finishes; null when idle
 let _detectedSite     = null;  // site whose parameters the dropdown lists; null if detection failed
+let _unknownSite      = null;  // site the latest detection could not find; null otherwise
 let _userParam        = null;  // parameter code the user last picked by hand
 let _heldParam        = null;  // { site, code } selected before the latest detection blanked the dropdown
 let _viewportMode     = false; // true while the sidebar is displaying viewport-mode sites
@@ -54,7 +54,7 @@ export function setPresetDates(days) {
 
 // ── Site loading ──────────────────────────────────────────────────────────────
 
-// Callback set by initializeEventListeners — called with state code after sites load.
+// Callback set by initializeEventListeners — called with the state code the user picks.
 let _onStateSelect = null;
 
 // ── Viewport-mode site list ───────────────────────────────────────────────────
@@ -139,17 +139,20 @@ export function clearViewportSiteSelect() {
 
 // ── State-based site loading ──────────────────────────────────────────────────
 
-/** Load gages for the selected state from the USGS Site Service. */
-export async function loadSitesForState() {
+/**
+ * Load gages for the selected state from the USGS Site Service.
+ * Picking a state always wins over the "Visible in map" list.
+ * @param {{ syncMap?: boolean }} [options] — syncMap: false when the map itself made the choice
+ */
+export async function loadSitesForState({ syncMap = true } = {}) {
+    clearViewportSiteSelect();
+
     const state      = document.getElementById('stateSelect').value;
     const siteSelect = document.getElementById('siteSelect');
 
-    // Refuse to load when in viewport mode or when no state is selected.
-    if (!state || _viewportMode) {
-        if (!state) {
-            siteSelect.disabled  = true;
-            siteSelect.innerHTML = '<option value="">First select a state…</option>';
-        }
+    if (!state) {
+        siteSelect.disabled  = true;
+        siteSelect.innerHTML = '<option value="">First select a state…</option>';
         return;
     }
 
@@ -161,8 +164,14 @@ export async function loadSitesForState() {
     document.getElementById('stateSelect').closest('.ctrl-section')
         .querySelector('.error')?.remove();
 
+    // Sync the browse map if it's open. Done before the request, so the map's state
+    // filter stops it from replacing this list with the gages in view meanwhile.
+    if (syncMap && _onStateSelect) _onStateSelect(state);
+
+    const isCurrent = () => document.getElementById('stateSelect').value === state;
     try {
         const sites = await fetchSitesForState(state);
+        if (!isCurrent()) return;  // the user has moved on to something else
 
         siteSelect.innerHTML = '<option value="">Choose a gage…</option>';
         sites.forEach(site => {
@@ -173,10 +182,8 @@ export async function loadSitesForState() {
         });
         siteSelect.disabled = false;
 
-        // Sync the browse map if it's open
-        if (_onStateSelect) _onStateSelect(state);
-
     } catch (error) {
+        if (!isCurrent()) return;
         siteSelect.innerHTML = '<option value="">Error loading sites — enter site # directly</option>';
         const errDiv = document.createElement('div');
         errDiv.className = 'error';
@@ -190,14 +197,44 @@ export async function loadSitesForState() {
 
 /**
  * Pick the parameter to select once a site's options are known. Keeps the previous
- * selection if it belongs to the same site or the user chose it by hand; a parameter
- * that was only a default at another site does not carry over.
+ * selection if it belongs to the same site. One the user chose by hand also carries over
+ * to a new site, unless it is discontinued there; a mere default does not.
+ * @param {string} siteNumber
+ * @param {Map<string, { endDate?: string|null }>} available
  * @returns {string|null} parameter code, or null if there is nothing to keep
  */
-function _paramToKeep(siteNumber, isAvailable) {
-    if (!_heldParam || !isAvailable(_heldParam.code)) return null;
-    return _heldParam.site === siteNumber || _heldParam.code === _userParam ? _heldParam.code : null;
+function _paramToKeep(siteNumber, available) {
+    if (!_heldParam || !available.has(_heldParam.code)) return null;
+    const { site, code } = _heldParam;
+    if (site === siteNumber) return code;
+    return code === _userParam && _isActive(available.get(code)) ? code : null;
 }
+
+/** False if the parameter's latest reading is too old for it to still be measured. */
+function _isActive({ endDate }) {
+    return !endDate || Date.now() - Date.parse(endDate) <= PARAM_ACTIVE_DAYS * 86_400_000;
+}
+
+/** Offered when a site's own parameters cannot be looked up. */
+const DEFAULT_PARAMS = ['00060', '00065', '00010'];
+
+/** Fill the dropdown, still-measured parameters first, and select one. */
+function _showParams(siteNumber, available, fallback) {
+    const paramSelect = document.getElementById('parameterSelect');
+    paramSelect.innerHTML = '<option value="">Choose a parameter…</option>';
+    for (const [code, param] of available) {
+        const opt = document.createElement('option');
+        opt.value       = code;
+        opt.textContent = `${getParamLabel(code)} (${param.unit})` +
+            (_isActive(param) ? '' : ` — last data ${param.endDate}`);
+        paramSelect.appendChild(opt);
+    }
+    paramSelect.value    = _paramToKeep(siteNumber, available) ?? fallback;
+    paramSelect.disabled = false;
+}
+
+/** True if the latest parameter detection found that this site number does not exist. */
+export function isUnknownSite(siteNumber) { return _unknownSite !== null && _unknownSite === siteNumber; }
 
 /** Resolve once no parameter detection is in flight. Resolves at once when idle. */
 export async function whenDetectionSettled() {
@@ -209,17 +246,19 @@ export function isDetecting() { return _detectPromise !== null; }
 
 /**
  * Query the USGS Site Service and populate the parameter dropdown with
- * the parameters available at the given site.
+ * the parameters available at the given site. If the lookup fails, common defaults are
+ * offered instead, unless the site does not exist.
+ * @param {string} siteNumber
+ * @param {string} [preferredParam] — parameter to select if the site has it, or if that is unknown
  * @returns {Promise<void>} settles when detection finishes; never rejects
  */
-export function detectAvailableParameters(siteNumber) {
-    const promise = _detect(siteNumber);
+export function detectAvailableParameters(siteNumber, preferredParam) {
+    const promise = _detect(siteNumber, preferredParam);
     _detectPromise = promise;
     return promise;
 }
 
-async function _detect(siteNumber) {
-    if (_fallbackTimer !== null) { clearTimeout(_fallbackTimer); _fallbackTimer = null; }
+async function _detect(siteNumber, preferredParam) {
     if (_detectController !== null) { _detectController.abort(); _detectController = null; }
 
     const controller  = new AbortController();
@@ -229,8 +268,10 @@ async function _detect(siteNumber) {
     const paramSelect    = document.getElementById('parameterSelect');
     const siteInput      = document.getElementById('siteNumber');
     const detectBtn      = document.getElementById('detectParams');
-    if (paramSelect.value) _heldParam = { site: _detectedSite, code: paramSelect.value };
+    if (preferredParam)         _heldParam = { site: siteNumber, code: preferredParam };
+    else if (paramSelect.value) _heldParam = { site: _detectedSite, code: paramSelect.value };
     _detectedSite        = null;
+    _unknownSite         = null;
     paramSelect.disabled = true;
     siteInput.disabled   = true;
     detectBtn.disabled   = true;
@@ -248,45 +289,25 @@ async function _detect(siteNumber) {
         }
 
         const priority = Object.keys(PARAMETERS); // insertion order in constants.js defines priority
-        const sorted   = [...availableParams.keys()].sort((a, b) => {
-            const ai = priority.indexOf(a);
-            const bi = priority.indexOf(b);
-            if (ai === -1 && bi === -1) return 0;
-            if (ai === -1) return 1;
-            if (bi === -1) return -1;
-            return ai - bi;
-        });
-
-        paramSelect.innerHTML = '<option value="">Choose a parameter…</option>';
-        sorted.forEach(code => {
-            const p   = availableParams.get(code);
-            const opt = document.createElement('option');
-            opt.value       = code;
-            opt.textContent = `${getParamLabel(code)} (${p.unit})`;
-            paramSelect.appendChild(opt);
-        });
-
-        paramSelect.value    = _paramToKeep(siteNumber, code => availableParams.has(code)) ?? sorted[0];
-        paramSelect.disabled = false;
+        const sorted   = [...availableParams].sort(([a, pa], [b, pb]) =>
+            _isActive(pb) - _isActive(pa) || priority.indexOf(a) - priority.indexOf(b));
+        _showParams(siteNumber, new Map(sorted), sorted[0][0]);
 
     } catch (error) {
         // Abort means a newer call superseded this one — silently discard.
         if (signal.aborted) return;
 
+        // The only input is the site number, so a rejected request also means a bad number
+        if (error.kind === 'not-found' || error.kind === 'bad-request') {
+            _unknownSite = siteNumber;
+            paramSelect.innerHTML = '<option value="">Site not found — check the number</option>';
+            return;
+        }
+
         console.error('Error detecting parameters:', error);
-        // Fallback after 2 seconds: show common defaults
-        paramSelect.innerHTML = '<option value="">Error — using defaults</option>';
-        _fallbackTimer = setTimeout(() => {
-            _fallbackTimer = null;
-            paramSelect.innerHTML = `
-                <option value="">Choose a parameter…</option>
-                <option value="00060">Streamflow (ft³/s)</option>
-                <option value="00065">Gage Height (ft)</option>
-                <option value="00010">Water Temperature (°C)</option>`;
-            const isListed    = code => [...paramSelect.options].some(o => o.value === code);
-            paramSelect.value = _paramToKeep(siteNumber, isListed) ?? '';
-            paramSelect.disabled = false;
-        }, 2000);
+        const codes = [...DEFAULT_PARAMS];
+        if (_heldParam?.site === siteNumber && !codes.includes(_heldParam.code)) codes.push(_heldParam.code);
+        _showParams(siteNumber, new Map(codes.map(c => [c, { unit: getParamUnit(c) }])), DEFAULT_PARAMS[0]);
     } finally {
         // A superseded call must not release the controls the newer call is holding
         if (_detectController === controller) {
@@ -308,13 +329,14 @@ async function _detect(siteNumber) {
 export function initializeEventListeners({ onSaveSettings, onStateSelect, onSiteNumberEdit }) {
     _onStateSelect = onStateSelect ?? null;
     // State select → load sites
-    document.getElementById('stateSelect').addEventListener('change', loadSitesForState);
+    document.getElementById('stateSelect').addEventListener('change', () => loadSitesForState());
 
     // Site select → detect params
     document.getElementById('siteSelect').addEventListener('change', e => {
         if (e.target.value) {
             document.getElementById('siteNumber').value = '';
             detectAvailableParameters(e.target.value);
+            onSaveSettings();
         }
     });
 

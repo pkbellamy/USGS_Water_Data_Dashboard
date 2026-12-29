@@ -160,3 +160,78 @@ describe('fetchSitesForState — error cases', () => {
         await expect(fetchSitesForState('CO')).rejects.toThrow(/Unexpected response format/);
     });
 });
+
+// ─── fetchAvailableParameters ─────────────────────────────────────────────────
+
+describe('fetchAvailableParameters', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    const rdb = rows => ['site_no\tparm_cd\tbegin_date\tend_date', '15s\t5s\t20d\t20d',
+        ...rows.map(([code, end]) => `1\t${code}\t1990-01-01\t${end}`)].join('\n');
+
+    it('reports the latest reading from any sensor of a parameter', async () => {
+        vi.stubGlobal('fetch', mockFetchOk(rdb([
+            ['00060', '2026-12-28'], ['00060', '1993-09-04'], ['00065', '1993-09-04'], ['00065', '2020-01-01'],
+            ['00010', '1993-09-04'], ['00010', ''],
+        ])));
+        const { fetchAvailableParameters } = await import('../src/api/usgs.js');
+        const params = await fetchAvailableParameters('1');
+        expect([...params].map(([code, p]) => [code, p.endDate]))
+            .toEqual([['00060', '2026-12-28'], ['00065', '2020-01-01'], ['00010', null]]);
+    });
+});
+
+// ─── Failures ─────────────────────────────────────────────────────────────────
+
+describe('failed requests', () => {
+    afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+    const load = async signal => {
+        const { fetchSiteTimeSeries } = await import('../src/api/usgs.js');
+        return fetchSiteTimeSeries('1', '00060', '2026-01-01', '2026-01-02', signal);
+    };
+    /** Like fetch, never answers but does honour its signal. */
+    const hang = (_, { signal }) => new Promise((_, reject) => {
+        const abort = () => reject(new DOMException('aborted', 'AbortError'));
+        if (signal.aborted) abort();
+        signal.addEventListener('abort', abort);
+    });
+
+    it.each([[400, 'bad-request'], [403, 'denied'], [429, 'denied'], [404, 'not-found'], [500, 'http']])(
+        'HTTP %i is reported as %s', async (status, kind) => {
+            vi.stubGlobal('fetch', mockFetchNotOk(status));
+            await expect(load()).rejects.toMatchObject({ kind, message: expect.stringContaining(String(status)) });
+        });
+
+    it.each(['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch resource.'])(
+        'being offline is recognized from "%s"', async text => {
+            vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError(text)));
+            await expect(load()).rejects.toMatchObject({ kind: 'network' });
+        });
+
+    it.each([['fetchSiteTimeSeries', 30], ['fetchAvailableParameters', 30], ['fetchSitesForState', 60]])(
+        '%s gives up after %i seconds', async (name, seconds) => {
+            vi.useFakeTimers();
+            vi.stubGlobal('fetch', vi.fn(hang));
+            const api    = await import('../src/api/usgs.js');
+            const result = expect(api[name]('ZZ')).rejects.toMatchObject({ kind: 'timeout' });
+            await vi.advanceTimersByTimeAsync(seconds * 1000);
+            await result;
+        });
+
+    it('a time limit also covers a response that stops partway', async () => {
+        vi.useFakeTimers();
+        vi.stubGlobal('fetch', vi.fn(async (url, opts) => ({ ok: true, json: () => hang(url, opts) })));
+        const result = expect(load()).rejects.toMatchObject({ kind: 'timeout' });
+        await vi.advanceTimersByTimeAsync(30_000);
+        await result;
+    });
+
+    it('a cancelled request stays an AbortError', async () => {
+        vi.stubGlobal('fetch', vi.fn(hang));
+        const controller = new AbortController();
+        const result     = expect(load(controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+        controller.abort();
+        await result;
+    });
+});

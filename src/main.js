@@ -1,9 +1,10 @@
 import { loadSettings, saveSettings } from './api/storage.js';
 import { loadWatchlistData, addEntryToActiveList, removeEntry, isInActiveList } from './api/watchlist.js';
 import { fetchSiteTimeSeries, fetchPercentileStats } from './api/usgs.js';
+import { RequestError } from './api/request.js';
 import { parseSeriesFromResponse } from './utils/parse.js';
 import { validReadings } from './utils/stats.js';
-import { SERIES_COLORS, FETCH_TIMEOUT_MS, MAX_SERIES, MAX_CHART_UNITS, getParamName, getParamUnit } from './constants.js';
+import { SERIES_COLORS, MAX_SERIES, MAX_CHART_UNITS, getParamName, getParamUnit } from './constants.js';
 import { escapeHtml } from './utils/format.js';
 
 import { renderChart, updateChartOverlays, clearChartState, resetZoom, zoomIn, zoomOut } from './ui/chart.js';
@@ -22,7 +23,7 @@ import {
 } from './ui/series.js';
 import {
     populateStates, setDefaultDates, detectAvailableParameters,
-    whenDetectionSettled, isDetecting,
+    whenDetectionSettled, isDetecting, isUnknownSite,
     initializeEventListeners, loadSitesForState,
     updateSiteSelectFromViewport, clearViewportSiteSelect,
 } from './ui/controls.js';
@@ -46,13 +47,7 @@ let _currentSiteLoc       = null;  // { lat, lon } of the most recently loaded g
 // ── Settings helpers ──────────────────────────────────────────────────────────
 
 function doSaveSettings() {
-    saveSettings({
-        siteNumber:    document.getElementById('siteNumber').value,
-        parameterCode: document.getElementById('parameterSelect').value,
-        startDate:     document.getElementById('startDate').value,
-        endDate:       document.getElementById('endDate').value,
-        seriesConfig:  getComparisonSeries().slice(),
-    });
+    saveSettings({ ..._getFormState(), seriesConfig: getComparisonSeries().slice() });
 }
 
 function _syncBackToMapBar() {
@@ -180,6 +175,7 @@ function _getFormState() {
  */
 function _validateFetchInputs(siteNumber, parameterCode, startDate, endDate, series) {
     if (!siteNumber)    return 'Please select a stream gage or enter a site number.';
+    if (isUnknownSite(siteNumber)) return `USGS has no site ${siteNumber} with real-time data. Check the site number.`;
     if (!parameterCode) return 'Please select a parameter.';
     if (!startDate || !endDate) return 'Please select both start and end dates.';
     if (new Date(startDate) > new Date(endDate)) return 'Start date must be before end date.';
@@ -206,7 +202,7 @@ function _resetLoadingUI(panelIds) {
  * be shown is reported in failedSeries and does not stop the others.
  * Returns { parsedSeries, failedSeries: { idx, note }[] }, or null if the primary has no
  * usable data (error already shown to user; caller should return immediately on null).
- * Throws if nothing at all could be loaded.
+ * Throws the first request error if nothing at all could be loaded.
  */
 function _parseFetchResults(settled, allRequests) {
     const loaded = [], failedSeries = [];
@@ -216,7 +212,7 @@ function _parseFetchResults(settled, allRequests) {
         const isPrimary = idx === 0;
 
         if (result.status === 'rejected') {
-            failedSeries.push({ idx, note: 'request failed' });
+            failedSeries.push({ idx, note: result.reason.note ?? 'request failed' });
             continue;
         }
 
@@ -244,7 +240,8 @@ function _parseFetchResults(settled, allRequests) {
         }
     }
 
-    if (loaded.length === 0) throw new Error('All series failed to load.');
+    // Without a primary result, nothing loaded means at least one request was rejected
+    if (loaded.length === 0) throw settled.find(r => r.status === 'rejected').reason;
 
     // A chart has two Y axes, so series in a third unit cannot be shown with the others
     const unitOf       = s => getParamUnit(s.parsed.parameterCode);
@@ -370,6 +367,8 @@ async function fetchData() {
     const validationError = _validateFetchInputs(siteNumber, parameterCode, startDate, endDate, series);
     if (validationError) { showError(validationError); return; }
 
+    // Keep the gage in the site number box: closing the map empties the list it came from
+    document.getElementById('siteNumber').value = siteNumber;
     closeBrowseMap();
     clearViewportSiteSelect();
 
@@ -384,8 +383,6 @@ async function fetchData() {
     if (fetchController) fetchController.abort();
     const controller = new AbortController();
     fetchController  = controller;
-    let fetchTimedOut = false;
-    const tid = setTimeout(() => { fetchTimedOut = true; controller.abort(); }, FETCH_TIMEOUT_MS);
 
     const fetchBtn = document.getElementById('fetchData');
     fetchBtn.disabled = true;
@@ -430,26 +427,10 @@ async function fetchData() {
         }
 
     } catch (error) {
-        if (error.name === 'AbortError') {
-            if (fetchTimedOut) {
-                showError('Request timed out after 30 seconds. Try a smaller date range or check your connection.');
-                appendRetryBtn();
-            }
-            // Otherwise aborted because a newer fetch started — stay silent.
-            return;
-        }
-
-        let msg = 'Failed to fetch data from USGS. ';
-        if (error.message.includes('Failed to fetch') || error.message.includes('NetworkError')) {
-            msg += 'Check your internet connection.';
-        } else {
-            msg += escapeHtml(error.message);
-        }
-        showErrorHtml(msg);
+        showError(error instanceof RequestError ? error.message : `Could not show the data. ${error.message}`);
         appendRetryBtn();
 
     } finally {
-        clearTimeout(tid);
         if (loadId === _loadId) {
             fetchController   = null;
             fetchBtn.disabled = false;
@@ -509,12 +490,8 @@ async function onWatchlistLoad(siteId, paramCd) {
     document.getElementById('siteSelect').value   = '';
     document.getElementById('siteSelect').disabled = true;
     doSaveSettings();
-    await detectAvailableParameters(siteId);
-    const sel = document.getElementById('parameterSelect');
-    if (sel.querySelector(`option[value="${CSS.escape(paramCd)}"]`)) sel.value = paramCd;
-    // If detection failed, the select is left disabled/blank until its own fallback
-    // timer fires — don't fetch with an empty parameter code in the meantime.
-    if (sel.value) fetchData();
+    await detectAvailableParameters(siteId, paramCd);
+    fetchData();
 }
 
 /**
@@ -541,7 +518,7 @@ function onWatchlistCompare(siteId, paramCd) {
 /** Called when the user picks a state from the in-map state dropdown. */
 function onMapStateSelect(stateCode) {
     document.getElementById('stateSelect').value = stateCode;
-    loadSitesForState();
+    loadSitesForState({ syncMap: false });
 }
 
 /** Called on each moveend with gages visible in the current viewport. */
@@ -643,7 +620,18 @@ function initMainPanelEvents() {
 
 // ── App initialization ────────────────────────────────────────────────────────
 
-async function init() {
+/** List the saved site's parameters and select the saved one. */
+async function _restoreParameter(siteNumber, parameterCode) {
+    await detectAvailableParameters(siteNumber, parameterCode);
+    if (!parameterCode || isDetecting()) return;  // nothing saved, or the user has picked another gage
+    const { siteNumber: currentSite, parameterCode: currentParam } = _getFormState();
+    if (currentSite !== siteNumber || currentParam !== parameterCode) return;
+    const notice = document.getElementById('paramRestoreNotice');
+    notice.textContent   = `Restored: ${getParamName(parameterCode)}`;
+    notice.style.display = 'block';
+}
+
+function init() {
     initSidebarResize();
     initSidebarCollapse();
     populateStates();
@@ -677,19 +665,8 @@ async function init() {
             refreshAddSeriesBtn();
         }
 
-        // Detect params, then restore the saved parameter selection
-        await detectAvailableParameters(saved.siteNumber);
-
-        if (saved.parameterCode) {
-            const sel = document.getElementById('parameterSelect');
-            if (sel.querySelector(`option[value="${saved.parameterCode}"]`)) {
-                sel.value = saved.parameterCode;
-                const notice = document.getElementById('paramRestoreNotice');
-                notice.textContent  = `Restored: ${getParamName(saved.parameterCode)}`;
-                notice.style.display = 'block';
-            }
-        }
-
+        // Not awaited: a slow or failed lookup must not hold up the map
+        _restoreParameter(saved.siteNumber, saved.parameterCode);
     }
 
     // Open the browse map as the default landing view

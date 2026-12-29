@@ -117,6 +117,7 @@ let _stateGeoLayer     = null;  // Leaflet L.geoJSON layer — reset each close
 let _selectedStateFeat = null;  // currently highlighted GeoJSON feature layer
 let _stateSelectEl     = null;  // ref to the in-map state <select> element
 let _stateFilter       = null;  // active state code filter, or null = show all
+let _stateOnOpen       = null;  // state picked while the map library was still loading
 let _nameFilter        = '';    // active gage name/number query, or '' = no filter
 let _nameFilterTimer       = null;  // debounce setTimeout ID for name filter input
 let _viewportNotifyTimer   = null;  // debounce setTimeout ID for _notifyViewportSites
@@ -163,6 +164,7 @@ export function closeBrowseMap(saveState = false) {
     _selectedStateFeat = null;
     _stateSelectEl     = null;
     _stateFilter       = null;
+    _stateOnOpen       = null;
     _nameFilter        = '';
     clearTimeout(_nameFilterTimer);
     _nameFilterTimer       = null;
@@ -181,12 +183,18 @@ export function clearSavedMapState() {
 }
 
 export function zoomBrowseMapToState(stateCode) {
-    if (!_map || !STATE_BOUNDS[stateCode]) return;
+    if (!STATE_BOUNDS[stateCode]) return;
+    if (!_map) {
+        if (!document.getElementById('browseMapOverlay').hidden) _stateOnOpen = stateCode;
+        return;
+    }
+    // Filter first: a long jump ends inside fitBounds, and what loads then depends on the filter
+    _applyStateFilter(stateCode);
     const [s, w, n, e] = STATE_BOUNDS[stateCode];
     _map.fitBounds([[s, w], [n, e]], { padding: [20, 20] });
     _highlightState(stateCode);
     if (_stateSelectEl && _stateSelectEl.value !== stateCode) _stateSelectEl.value = stateCode;
-    _applyStateFilter(stateCode);
+    _loadVisibleStates();
 }
 
 /** Set the initial map view from saved state, localStorage, gage location, or CONUS defaults. */
@@ -263,6 +271,7 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
     _loadedStates.clear();
     _pendingStates.clear();
     _stateFilter = null;
+    _stateOnOpen = null;
     _nameFilter  = '';
 
     _loadHandler = (e) => {
@@ -279,7 +288,7 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
     try {
         await loadLeaflet();
     } catch (err) {
-        statusEl.textContent = `Could not load map library: ${err.message}`;
+        statusEl.textContent = `Could not load the map: ${err.message}. Check your connection, then click Browse Map to try again.`;
         return;
     }
 
@@ -293,7 +302,8 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
 
     _map.on('moveend', _loadVisibleStates);
     _map.on('zoomend', _updateInsetsVisibility);
-    _loadVisibleStates();
+    if (_stateOnOpen) zoomBrowseMapToState(_stateOnOpen);
+    else _loadVisibleStates();
 }
 
 // ── Leaflet in-map controls ───────────────────────────────────────────────────
@@ -482,11 +492,7 @@ function _addStateGeoLayer() {
                     const stateCode = _getStateCode(feature);
                     if (!stateCode) return;
                     L.DomEvent.stopPropagation(e);
-                    _highlightState(stateCode);
-                    const [s, w, n, east] = STATE_BOUNDS[stateCode];
-                    _map.fitBounds([[s, w], [n, east]], { padding: [20, 20] });
-                    if (_stateSelectEl) _stateSelectEl.value = stateCode;
-                    _applyStateFilter(stateCode);
+                    zoomBrowseMapToState(stateCode);
                     if (_onMapStateSelect) _onMapStateSelect(stateCode);
                 },
             });
@@ -641,9 +647,8 @@ async function _loadVisibleStates() {
         return;
     }
 
-    const toLoad = _getVisibleStates()
-        .filter(c => !_loadedStates.has(c) && !_pendingStates.has(c))
-        .filter(c => !_stateFilter || c === _stateFilter);
+    const toLoad = (_stateFilter ? [_stateFilter] : _getVisibleStates())
+        .filter(c => !_loadedStates.has(c) && !_pendingStates.has(c));
     if (toLoad.length === 0) {
         _scheduleNotifyViewport();
         return;
