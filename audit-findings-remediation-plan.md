@@ -287,7 +287,7 @@ Mostly small fixes in `main.js`, `chart.js`, `controls.js` and `series.js` that 
 
 **Before it goes live:**
 1. Decide whether the limit without a key is acceptable (next paragraph).
-2. Make sure the `USGS_API_KEY` secret holds the key. It was saved on 2026-12-29, but possibly empty.
+2. Done 2026-12-29: the owner saved the key as the `USGS_API_KEY` secret. The first daily run will show whether it works.
 3. After merging, run `gh workflow run deploy.yml` and look for warnings about states that were not updated.
 
 **The limit without a key is unreliable.** The published limit is 1,000 requests an hour, but on 2026-12-28 USGS refused requests after roughly 125 in an hour, and later after only a few. The address of the API leads to several servers that seem to count separately: within seconds, some refused (`x-ratelimit-remaining: 0`, `retry-after` from 18 to 2,341 seconds) while others answered. The cause is not known. This meets the plan's condition for reconsidering a proxy (see [Rate limits and API key](#rate-limits-and-api-key)); the draft email to USGS asks about it. After a 429 the app sends nothing for 5 minutes, although another server might have answered. Browsers cannot read `retry-after`.
@@ -383,8 +383,8 @@ GitHub limits: scheduled workflows run only from the default branch, can run lat
 - Estimated load: a Texas map view needs about 25 requests now and 2 or 3 with the daily file.
 
 **Needed from the repository owner:**
-- [ ] (Secret saved 2026-12-29, but possibly empty) Get a free key at <https://api.waterdata.usgs.gov/signup/> and save it as a repository secret (suggested name: `USGS_API_KEY`). Do not paste it into a chat or commit it.
-- [ ] Send the email in `usgs-rate-limit-email.txt` (local file, not in git). The work does not need to wait for the reply.
+- [x] Get a free key at <https://api.waterdata.usgs.gov/signup/> and save it as a repository secret (suggested name: `USGS_API_KEY`). Do not paste it into a chat or commit it.
+- [x] (Sent by 2026-12-29 with the first two questions; question 3 was added later and not sent) Send the email in `usgs-rate-limit-email.txt` (local file, not in git). The work does not need to wait for the reply.
 
 ### Batch 4: safeguards
 
