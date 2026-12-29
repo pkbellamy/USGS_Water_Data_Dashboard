@@ -21,6 +21,7 @@ import {
 } from './ui/series.js';
 import {
     populateStates, setDefaultDates, detectAvailableParameters,
+    whenDetectionSettled, isDetecting,
     initializeEventListeners, loadSitesForState,
     updateSiteSelectFromViewport, clearViewportSiteSelect,
 } from './ui/controls.js';
@@ -37,6 +38,7 @@ let currentData           = null;  // Array of series | null
 let currentPercentileData = null;  // null | false | 'error' | Map<"MM-DD", {P10..P90}>
 let fetchController       = null;  // AbortController for in-flight requests
 let _multiMethodData      = null;  // { apiData, parameterCode, color, methods[] } when multiple measurement methods exist
+let _fetchRequestId       = 0;     // number of the latest fetchData call; older calls still waiting on detection give up
 let _currentSiteLoc       = null;  // { lat, lon } of the most recently loaded gage, for map centering
 
 // ── Settings helpers ──────────────────────────────────────────────────────────
@@ -319,7 +321,26 @@ function _renderLoadedData(parsedSeries, failedSeries, parameterCode, allRequest
     doSaveSettings();
 }
 
+/**
+ * Wait for any parameter detection in flight, so a load never reads a half-built
+ * dropdown. Typing a site number and clicking Load Data starts one via the blur event.
+ * @returns {Promise<boolean>} false if a newer fetchData call has taken over
+ */
+async function _waitForDetection() {
+    const requestId = ++_fetchRequestId;
+    const fetchBtn  = document.getElementById('fetchData');
+    if (isDetecting()) {
+        fetchBtn.textContent = 'Waiting for parameters…';
+        await whenDetectionSettled();
+        if (requestId !== _fetchRequestId) return false;
+    }
+    fetchBtn.textContent = 'Load Data';
+    return true;
+}
+
 async function fetchData() {
+    if (!await _waitForDetection()) return;
+
     pruneEmptySeriesRows();
 
     const { siteNumber, parameterCode, startDate, endDate } = _getFormState();

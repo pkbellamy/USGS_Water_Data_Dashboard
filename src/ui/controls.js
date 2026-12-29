@@ -12,6 +12,10 @@ import { addComparisonSeriesRow, refreshAddSeriesBtn } from './series.js';
 // ── Module state ──────────────────────────────────────────────────────────────
 let _fallbackTimer    = null;  // pending setTimeout ID for parameter detection fallback
 let _detectController = null;  // AbortController for the in-flight fetchAvailableParameters call
+let _detectPromise    = null;  // settles when the in-flight detection finishes; null when idle
+let _detectedSite     = null;  // site whose parameters the dropdown lists; null if detection failed
+let _userParam        = null;  // parameter code the user last picked by hand
+let _heldParam        = null;  // { site, code } selected before the latest detection blanked the dropdown
 let _viewportMode     = false; // true while the sidebar is displaying viewport-mode sites
 let _viewportLabelEl  = null;  // <span> showing "— Visible in map —" above stateSelect
 
@@ -58,6 +62,8 @@ let _onStateSelect = null;
 /**
  * Populate the sidebar site list with gages currently visible in the browse map.
  * Sets _viewportMode = true and shows a "— Visible in map —" label above stateSelect.
+ * The user's selected gage is preserved: if it has moved out of view it stays in the
+ * list, marked as such, so a pan never changes which gage Load Data will fetch.
  * @param {{ code: string, name: string }[]} sites — up to 500 visible gages, sorted by name
  * @param {number} totalCount — actual count before the 500 cap
  */
@@ -78,22 +84,32 @@ export function updateSiteSelectFromViewport(sites, totalCount) {
     // Clear stateSelect to blank so loadSitesForState never fires for a fake value
     stateSelect.value = '';
 
+    // Remember the selection before the rebuild discards it
+    const prevCode  = siteSelect.value;
+    const prevOpt   = siteSelect.selectedOptions[0];
+    const prevLabel = prevOpt?.dataset.label ?? prevOpt?.textContent;
+
     siteSelect.innerHTML = '';
 
-    if (sites.length === 0) {
-        siteSelect.innerHTML = '<option value="">No gages in current view</option>';
-        siteSelect.disabled  = true;
-        return;
-    }
-
-    // Count / overflow header
+    // Selectable empty option: without it the browser would auto-select the first gage
     const header = document.createElement('option');
-    header.value    = '';
-    header.disabled = true;
-    header.textContent = totalCount > sites.length
-        ? `Showing ${sites.length} of ${totalCount.toLocaleString()} — zoom in to narrow`
-        : `${totalCount.toLocaleString()} gages in view`;
+    header.value = '';
+    if (sites.length === 0) {
+        header.textContent = 'No gages in current view';
+    } else {
+        header.textContent = totalCount > sites.length
+            ? `Showing ${sites.length} of ${totalCount.toLocaleString()} — zoom in to narrow`
+            : `${totalCount.toLocaleString()} gages in view`;
+    }
     siteSelect.appendChild(header);
+
+    if (prevCode && !sites.some(site => site.code === prevCode)) {
+        const opt = document.createElement('option');
+        opt.value         = prevCode;
+        opt.dataset.label = prevLabel;
+        opt.textContent   = `${prevLabel} — not in current view`;
+        siteSelect.appendChild(opt);
+    }
 
     sites.forEach(site => {
         const opt = document.createElement('option');
@@ -102,7 +118,8 @@ export function updateSiteSelectFromViewport(sites, totalCount) {
         siteSelect.appendChild(opt);
     });
 
-    siteSelect.disabled = false;
+    siteSelect.value    = prevCode;
+    siteSelect.disabled = sites.length === 0 && !prevCode;
 }
 
 /**
@@ -172,19 +189,48 @@ export async function loadSitesForState() {
 // ── Parameter detection ───────────────────────────────────────────────────────
 
 /**
- * Query the USGS IV endpoint and populate the parameter dropdown with
- * the parameters available at the given site.
+ * Pick the parameter to select once a site's options are known. Keeps the previous
+ * selection if it belongs to the same site or the user chose it by hand; a parameter
+ * that was only a default at another site does not carry over.
+ * @returns {string|null} parameter code, or null if there is nothing to keep
  */
-export async function detectAvailableParameters(siteNumber) {
+function _paramToKeep(siteNumber, isAvailable) {
+    if (!_heldParam || !isAvailable(_heldParam.code)) return null;
+    return _heldParam.site === siteNumber || _heldParam.code === _userParam ? _heldParam.code : null;
+}
+
+/** Resolve once no parameter detection is in flight. Resolves at once when idle. */
+export async function whenDetectionSettled() {
+    while (_detectPromise) await _detectPromise;
+}
+
+/** True while a parameter detection request is in flight. */
+export function isDetecting() { return _detectPromise !== null; }
+
+/**
+ * Query the USGS Site Service and populate the parameter dropdown with
+ * the parameters available at the given site.
+ * @returns {Promise<void>} settles when detection finishes; never rejects
+ */
+export function detectAvailableParameters(siteNumber) {
+    const promise = _detect(siteNumber);
+    _detectPromise = promise;
+    return promise;
+}
+
+async function _detect(siteNumber) {
     if (_fallbackTimer !== null) { clearTimeout(_fallbackTimer); _fallbackTimer = null; }
     if (_detectController !== null) { _detectController.abort(); _detectController = null; }
 
-    _detectController = new AbortController();
-    const { signal } = _detectController;
+    const controller  = new AbortController();
+    const { signal }  = controller;
+    _detectController = controller;
 
     const paramSelect    = document.getElementById('parameterSelect');
     const siteInput      = document.getElementById('siteNumber');
     const detectBtn      = document.getElementById('detectParams');
+    if (paramSelect.value) _heldParam = { site: _detectedSite, code: paramSelect.value };
+    _detectedSite        = null;
     paramSelect.disabled = true;
     siteInput.disabled   = true;
     detectBtn.disabled   = true;
@@ -193,6 +239,8 @@ export async function detectAvailableParameters(siteNumber) {
 
     try {
         const availableParams = await fetchAvailableParameters(siteNumber, signal);
+        if (signal.aborted) return;  // superseded while the response was being read
+        _detectedSite = siteNumber;
 
         if (availableParams.size === 0) {
             paramSelect.innerHTML = '<option value="">No recognized parameters available</option>';
@@ -218,12 +266,12 @@ export async function detectAvailableParameters(siteNumber) {
             paramSelect.appendChild(opt);
         });
 
-        if (sorted.length > 0) paramSelect.value = sorted[0];
+        paramSelect.value    = _paramToKeep(siteNumber, code => availableParams.has(code)) ?? sorted[0];
         paramSelect.disabled = false;
 
     } catch (error) {
         // Abort means a newer call superseded this one — silently discard.
-        if (error.name === 'AbortError') return;
+        if (signal.aborted) return;
 
         console.error('Error detecting parameters:', error);
         // Fallback after 2 seconds: show common defaults
@@ -235,13 +283,19 @@ export async function detectAvailableParameters(siteNumber) {
                 <option value="00060">Streamflow (ft³/s)</option>
                 <option value="00065">Gage Height (ft)</option>
                 <option value="00010">Water Temperature (°C)</option>`;
+            const isListed    = code => [...paramSelect.options].some(o => o.value === code);
+            paramSelect.value = _paramToKeep(siteNumber, isListed) ?? '';
             paramSelect.disabled = false;
         }, 2000);
     } finally {
-        _detectController = null;
-        siteInput.disabled = false;
-        detectBtn.disabled = false;
-        detectBtn.classList.remove('detecting');
+        // A superseded call must not release the controls the newer call is holding
+        if (_detectController === controller) {
+            _detectController  = null;
+            _detectPromise     = null;
+            siteInput.disabled = false;
+            detectBtn.disabled = false;
+            detectBtn.classList.remove('detecting');
+        }
     }
 }
 
@@ -275,9 +329,10 @@ export function initializeEventListeners({ onSaveSettings, onStateSelect, onSite
         onSaveSettings();
     });
 
-    // Site number blur → detect params if non-empty
+    // Site number blur → detect params if non-empty and not already listed
     document.getElementById('siteNumber').addEventListener('blur', e => {
-        if (e.target.value.trim()) detectAvailableParameters(e.target.value.trim());
+        const sn = e.target.value.trim();
+        if (sn && sn !== _detectedSite) detectAvailableParameters(sn);
     });
 
     // Detect params button
@@ -295,7 +350,9 @@ export function initializeEventListeners({ onSaveSettings, onStateSelect, onSite
     });
 
     // Parameter select → hide restore notice, save
-    document.getElementById('parameterSelect').addEventListener('change', () => {
+    document.getElementById('parameterSelect').addEventListener('change', e => {
+        _userParam = e.target.value || null;
+        if (!_userParam) _heldParam = null;
         document.getElementById('paramRestoreNotice').style.display = 'none';
         onSaveSettings();
     });
