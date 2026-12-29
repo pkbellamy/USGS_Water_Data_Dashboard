@@ -1,4 +1,5 @@
-import { USGS_MISSING } from '../constants.js';
+import { USGS_MISSING, QUALIFIER_CODES } from '../constants.js';
+import { validReadings } from './stats.js';
 
 /**
  * Parse a USGS RDB response body into headers and data rows.
@@ -18,6 +19,8 @@ export function parseRdbRows(text) {
 /**
  * Parse a single USGS IV API response into a series object.
  * Throws an Error with a user-facing message if the data is unusable.
+ * Missing readings stay in `data` with value null and their qualifiers, so outages
+ * can be drawn as gaps and explained; use validReadings() to exclude them.
  *
  * @param {object} data          — parsed USGS JSON response
  * @param {string} parameterCode — e.g. '00060'
@@ -42,17 +45,25 @@ export function parseSeriesFromResponse(data, parameterCode, color, seriesIndex 
     const tzLabel = tzMatch ? tzMatch[1] : '';
 
     const chartData = values
-        .map(v => ({
-            date:       new Date(v.dateTime),
-            value:      parseFloat(v.value),
-            qualifiers: v.qualifiers || [],
-        }))
-        .filter(d => !isNaN(d.value) && d.value !== USGS_MISSING);
+        .map(v => {
+            const value = parseFloat(v.value);
+            return {
+                date:       new Date(v.dateTime),
+                value:      isNaN(value) || value === USGS_MISSING ? null : value,
+                qualifiers: v.qualifiers || [],
+            };
+        });
 
-    if (chartData.length === 0) {
-        throw new Error('No valid data points found for the selected parameters.');
+    const validCount = validReadings(chartData).length;
+    if (validCount === 0) {
+        // Provisional/Approved describe review status, not why readings are missing
+        const reasons = [...new Set(chartData.flatMap(d => d.qualifiers))]
+            .filter(code => QUALIFIER_CODES[code] && code !== 'P' && code !== 'A')
+            .map(code => QUALIFIER_CODES[code].short);
+        throw new Error('No valid data points found for the selected parameters.' +
+            (reasons.length ? ` USGS marked the readings as: ${reasons.join(', ')}.` : ''));
     }
-    if (chartData.length === 1) {
+    if (validCount === 1) {
         throw new Error('Only one data point found for the selected range. Please widen the date range.');
     }
 

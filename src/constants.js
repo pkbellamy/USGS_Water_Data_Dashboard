@@ -25,6 +25,7 @@ export const QUALIFIER_CODES = {
     'Eqp': { short: 'Equip. malfunction',   long: 'Equipment malfunction periods present' },
     'Bkw': { short: 'Backwater',            long: 'Backwater-affected measurements present' },
     'Rat': { short: 'Rating in development',long: 'Ratings being developed or adjusted' },
+    'Ssn': { short: 'Seasonal',             long: 'Gage is operated seasonally; some readings are missing' },
 };
 
 // ─── Condition colors ─────────────────────────────────────────────────────────
@@ -88,4 +89,5 @@ export const FETCH_TIMEOUT_MS = 30_000;
 export const STORAGE_KEY      = 'usgs_dashboard_settings';
 export const WATCHLIST_KEY    = 'usgs_watchlist';
 export const MAX_SERIES       = 10;
+export const MAX_CHART_UNITS  = 2;   // one per Y axis
 export const OSM_BASE_URL     = 'https://www.openstreetmap.org/';

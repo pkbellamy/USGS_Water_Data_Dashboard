@@ -129,3 +129,19 @@ describe('computeSeriesStats — conditionKey', () => {
         expect(conditionKey).toBeNull();
     });
 });
+
+// ─── missing readings ─────────────────────────────────────────────────────────
+
+describe('computeSeriesStats — missing readings', () => {
+    it('ignores nulls in every statistic, the trend and the condition', () => {
+        const valid = [...Array(10).fill(10), ...Array(10).fill(50)];
+        const gappy = [null, ...valid.slice(0, 5), null, null, ...valid.slice(5), null];
+        const pct   = makePctMap('01-01');
+        const data  = makeData(gappy).map(d => ({ ...d, date: new Date(2020, 0, 1, 12) }));
+        const clean = data.filter(d => d.value !== null);
+        const result = computeSeriesStats(data, '00060', pct);
+        expect(result).toEqual(computeSeriesStats(clean, '00060', pct));
+        expect(result.min).toBe(10);
+        expect(result.conditionKey).toBe('normal');
+    });
+});

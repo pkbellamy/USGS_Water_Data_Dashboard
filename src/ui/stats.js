@@ -1,5 +1,5 @@
 import { QUALIFIER_CODES, USGS_MISSING, OSM_BASE_URL, CONDITION_COLORS, getParamName, getParamUnit } from '../constants.js';
-import { calculateTrend, classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
+import { calculateTrend, validReadings, classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
 import { escapeHtml, formatRelativeTime, toMonthDay } from '../utils/format.js';
 import { openMiniMap, closeMiniMap, resetMap } from './map.js';
 
@@ -18,13 +18,14 @@ export function showErrorHtml(htmlString) {
 /**
  * Compute summary statistics for a single data series.
  * Pure function — no DOM access.
- * @param {Array<{date: Date, value: number}>} data
+ * @param {Array<{date: Date, value: number|null}>} readings — missing readings are ignored
  * @param {string} paramCode
  * @param {import('../api/usgs.js').PercentileData} pctData
  * @returns {{ mean: number, min: number, max: number, median: number,
  *             unit: string, trend: object, relTime: string, conditionKey: string|null }}
  */
-export function computeSeriesStats(data, paramCode, pctData) {
+export function computeSeriesStats(readings, paramCode, pctData) {
+    const data   = validReadings(readings);
     const values = data.map(d => d.value);
     const n      = values.length;
     let sum = 0, minVal = values[0], maxVal = values[0];

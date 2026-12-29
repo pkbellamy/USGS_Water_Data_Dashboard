@@ -2,6 +2,15 @@ import { toMonthDay } from './format.js';
 import { MIN_RANK_YEARS } from '../constants.js';
 
 /**
+ * Drop missing readings (value === null) from a series.
+ * Series data keeps them so the chart can show a gap; anything that calculates with
+ * or exports the values should use this first.
+ */
+export function validReadings(data) {
+    return data.filter(d => d.value !== null);
+}
+
+/**
  * Determine the trend direction of a data series using a rolling-window approach.
  * Compares the mean of the most recent 10% of points against the prior 10%.
  * Returns { direction, arrow, cssClass }.

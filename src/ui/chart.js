@@ -1,6 +1,6 @@
 import * as d3 from 'd3';
 import { QUALIFIER_CODES, getParamName, getParamUnit } from '../constants.js';
-import { buildPercentileBandData, classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
+import { buildPercentileBandData, validReadings, classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
 import { escapeHtml, toMonthDay } from '../utils/format.js';
 const MIN_CHART_ZOOM = 1;
 const MAX_CHART_ZOOM = 10;
@@ -33,7 +33,7 @@ export function zoomOut() {
 
 /** Compute a padded linear Y scale for the given data points. */
 function _makeYScale(dataPoints, height) {
-    const vals = dataPoints.map(d => d.value);
+    const vals = validReadings(dataPoints).map(d => d.value);
     const yMin = d3.min(vals);
     const yMax = d3.max(vals);
     const pad  = (yMax - yMin) * 0.1 || Math.abs(yMax) * 0.1 || 1;
@@ -42,12 +42,25 @@ function _makeYScale(dataPoints, height) {
     return d3.scaleLinear().domain([lower, yMax + pad]).nice().range([height, 0]);
 }
 
+/** The left axis carries the first series' unit; a series in any other unit goes on the right. */
+function _isRightAxis(series, seriesArray) {
+    return getParamUnit(series.parameterCode) !== getParamUnit(seriesArray[0].parameterCode);
+}
+
+/** Axis title for the series on one axis: names the parameter only if they all share it. */
+function _axisLabel(seriesOnAxis) {
+    const code = seriesOnAxis[0].parameterCode;
+    const unit = getParamUnit(code);
+    return seriesOnAxis.every(s => s.parameterCode === code) ? `${getParamName(code)} (${unit})` : unit;
+}
+
 /**
  * Build shared x/y scales from series data.
  * @returns {{ x: d3.ScaleTime, y: d3.ScaleLinear, yRight: d3.ScaleLinear|null,
  *             yForSeries: d3.ScaleLinear[] }}
  */
 function _buildScales(seriesArray, width, height, needsDualY) {
+    // Missing readings count toward the date range, so an outage at either end shows as a gap
     let minT = Infinity, maxT = -Infinity;
     for (const s of seriesArray) {
         for (const d of s.data) {
@@ -58,12 +71,29 @@ function _buildScales(seriesArray, width, height, needsDualY) {
     }
     const x = d3.scaleTime().domain([new Date(minT), new Date(maxT)]).range([0, width]);
 
-    const leftData   = needsDualY ? seriesArray[0].data : seriesArray.flatMap(s => s.data);
-    const y          = _makeYScale(leftData, height);
-    const yRight     = needsDualY ? _makeYScale(seriesArray.slice(1).flatMap(s => s.data), height) : null;
-    const yForSeries = seriesArray.map((_, i) => (needsDualY && i > 0) ? yRight : y);
+    const dataFor    = right => seriesArray.filter(s => _isRightAxis(s, seriesArray) === right).flatMap(s => s.data);
+    const y          = _makeYScale(dataFor(false), height);
+    const yRight     = needsDualY ? _makeYScale(dataFor(true), height) : null;
+    const yForSeries = seriesArray.map(s => _isRightAxis(s, seriesArray) ? yRight : y);
 
     return { x, y, yRight, yForSeries };
+}
+
+/** Line generator that breaks at missing readings. */
+function _lineGen(x, y) {
+    return d3.line().defined(d => d.value !== null)
+        .x(d => x(d.date)).y(d => y(d.value)).curve(d3.curveMonotoneX);
+}
+
+/** Area generator that breaks at missing readings. */
+function _areaGen(x, y, height) {
+    return d3.area().defined(d => d.value !== null)
+        .x(d => x(d.date)).y0(height).y1(d => y(d.value)).curve(d3.curveMonotoneX);
+}
+
+/** Names of the USGS quality codes on a reading, as escaped HTML. */
+function _qualifierText(d) {
+    return (d.qualifiers || []).map(q => escapeHtml(QUALIFIER_CODES[q]?.short || q)).join(', ');
 }
 
 /**
@@ -71,16 +101,10 @@ function _buildScales(seriesArray, width, height, needsDualY) {
  */
 function _drawSeries(dataG, seriesArray, x, yForSeries, height, isMulti) {
     seriesArray.forEach((s, i) => {
-        const ys = yForSeries[i];
-        const lineGen = d3.line()
-            .x(d => x(d.date))
-            .y(d => ys(d.value))
-            .curve(d3.curveMonotoneX);
+        const lineGen = _lineGen(x, yForSeries[i]);
 
         if (!isMulti) {
-            const areaGen = d3.area()
-                .x(d => x(d.date)).y0(height).y1(d => ys(d.value))
-                .curve(d3.curveMonotoneX);
+            const areaGen = _areaGen(x, yForSeries[i], height);
             dataG.append('path').datum(s.data).attr('class', 'area-main').attr('d', areaGen);
             dataG.append('path').datum(s.data).attr('class', 'line-main').attr('d', lineGen);
         } else {
@@ -89,6 +113,7 @@ function _drawSeries(dataG, seriesArray, x, yForSeries, height, isMulti) {
                 .attr('fill', 'none')
                 .attr('stroke', s.color)
                 .attr('stroke-width', 2.5)
+                .attr('stroke-linecap', 'round')
                 .attr('d', lineGen);
         }
     });
@@ -96,9 +121,12 @@ function _drawSeries(dataG, seriesArray, x, yForSeries, height, isMulti) {
 
 /**
  * Attach tooltip overlay (focus dots + mousemove/mouseout handlers) to the chart.
+ * Percentile data usually arrives after the chart is drawn, so the handler reads it
+ * from `state` on every event instead of taking a copy.
  * @returns {{ focusGroups: d3.Selection[] }}
  */
-function _buildTooltip(svg, dataG, seriesArray, x, y, yForSeries, width, height, needsDualY, currentPercentileData, isMulti) {
+function _buildTooltip(state) {
+    const { svg, dataG, seriesArray, y, yForSeries, width, height, needsDualY, isMulti } = state;
     if (!_tooltip) _tooltip = d3.select('body').append('div').attr('class', 'tooltip');
     const tooltip = _tooltip.style('opacity', 0);
     const bisect  = d3.bisector(d => d.date).left;
@@ -130,14 +158,14 @@ function _buildTooltip(svg, dataG, seriesArray, x, y, yForSeries, width, height,
                 const d  = d1 && (x0 - d0.date > d1.date - x0) ? d1 : d0;
                 if (!d) return;
 
-                focusGroups[0].attr('transform', `translate(${_currentX(d.date)},${ys(d.value)})`);
-                focusGroups[0].style('display', null);
-
-                const qualText = (d.qualifiers || [])
-                    .map(q => escapeHtml(QUALIFIER_CODES[q]?.short || q)).join(', ');
+                const missing  = d.value === null;
+                const qualText = _qualifierText(d);
+                focusGroups[0].style('display', missing ? 'none' : null);
+                if (!missing) focusGroups[0].attr('transform', `translate(${_currentX(d.date)},${ys(d.value)})`);
 
                 let pctText = '';
-                if (currentPercentileData && currentPercentileData !== 'error' && currentPercentileData !== false) {
+                const { currentPercentileData } = state;
+                if (!missing && currentPercentileData && currentPercentileData !== 'error') {
                     const pct = currentPercentileData.get(toMonthDay(d.date));
                     const key = classifyCondition(d.value, pct);
                     if (key) {
@@ -148,7 +176,7 @@ function _buildTooltip(svg, dataG, seriesArray, x, y, yForSeries, width, height,
                 tooltip.style('opacity', 1)
                     .html(`
                         <div class="tooltip-date">${_fmtDate(d.date)}${s.tzLabel ? ' ' + escapeHtml(s.tzLabel) : ''}</div>
-                        <div class="tooltip-value">${d.value.toFixed(2)} ${getParamUnit(s.parameterCode)}</div>
+                        <div class="tooltip-value">${missing ? 'No reading' : `${d.value.toFixed(2)} ${getParamUnit(s.parameterCode)}`}</div>
                         ${qualText ? `<div class="tooltip-qualifier">${qualText}</div>` : ''}
                         ${pctText}`)
                     .style('left', (pageX + 15) + 'px')
@@ -165,9 +193,13 @@ function _buildTooltip(svg, dataG, seriesArray, x, y, yForSeries, width, height,
                     if (!d0) return `<div class="tooltip-value" style="color:${s.color};opacity:0.4;">${escapeHtml(s.siteName)}: no data</div>`;
                     const d = d1 && (x0 - d0.date > d1.date - x0) ? d1 : d0;
                     if (si === 0) headerDate = d.date;
+                    if (d.value === null) {
+                        focusGroups[si].style('display', 'none');
+                        return `<div class="tooltip-value" style="color:${s.color};opacity:0.4;">${escapeHtml(s.siteName)}: no reading</div>`;
+                    }
                     focusGroups[si].attr('transform', `translate(${_currentX(d.date)},${ys(d.value)})`);
                     focusGroups[si].style('display', null);
-                    const axisLabel = needsDualY ? (si === 0 ? ' <span class="tooltip-axis">(L)</span>' : ' <span class="tooltip-axis">(R)</span>') : '';
+                    const axisLabel = needsDualY ? ` <span class="tooltip-axis">(${_isRightAxis(s, seriesArray) ? 'R' : 'L'})</span>` : '';
                     return `<div class="tooltip-value" style="color:${s.color};">${escapeHtml(s.siteName)}: ${d.value.toFixed(2)} ${getParamUnit(s.parameterCode)}${axisLabel}</div>`;
                 });
 
@@ -191,7 +223,7 @@ function _buildTooltip(svg, dataG, seriesArray, x, y, yForSeries, width, height,
 
 /**
  * Render the D3 chart into #chart.
- * @param {Array<{data: Array<{date: Date, value: number}>, parameterCode: string,
+ * @param {Array<{data: Array<{date: Date, value: number|null}>, parameterCode: string,
  *               siteName: string, siteCode: string, tzLabel: string, color: string}>} seriesArray
  * @param {import('../api/usgs.js').PercentileData} currentPercentileData
  * @param {{ showBands?: boolean, showStats?: boolean }} [opts]
@@ -206,7 +238,7 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
 
     // Dual-Y axis when primary and comparison series have different units
     const unit0      = getParamUnit(seriesArray[0].parameterCode);
-    const needsDualY = isMulti && seriesArray.slice(1).some(s => getParamUnit(s.parameterCode) !== unit0);
+    const needsDualY = seriesArray.some(s => _isRightAxis(s, seriesArray));
 
     const margin = { top: 20, right: needsDualY ? 70 : 30, bottom: 70, left: 70 };
     const width  = container.clientWidth - margin.left - margin.right;
@@ -303,7 +335,7 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
 
     // ── Statistical reference lines (single-series, showStats checked) ────────
     if (!isMulti && showStats) {
-        const vals   = seriesArray[0].data.map(d => d.value);
+        const vals   = validReadings(seriesArray[0].data).map(d => d.value);
         const mean   = d3.mean(vals);
         const minVal = d3.min(vals);
         const maxVal = d3.max(vals);
@@ -345,7 +377,6 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
             .attr('transform', `translate(${width},0)`)
             .call(d3.axisRight(yRight));
 
-        const rightParamCode = (seriesArray.slice(1).find(s => getParamUnit(s.parameterCode) !== unit0) ?? seriesArray[1]).parameterCode;
         svg.append('text')
             .attr('transform', 'rotate(90)')
             .attr('y', -(width + margin.right - 15))
@@ -355,13 +386,13 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
             .style('font-family', 'Courier Prime, monospace')
             .style('font-size', '12px')
             .style('fill', '#666')
-            .text(`${getParamName(rightParamCode)} (${getParamUnit(rightParamCode)})`);
+            .text(_axisLabel(seriesArray.filter(s => _isRightAxis(s, seriesArray))));
     }
 
     // ── Axis labels ───────────────────────────────────────────────────────────
     const leftLabel = (isMulti && !needsDualY)
         ? unit0
-        : `${getParamName(seriesArray[0].parameterCode)} (${unit0})`;
+        : _axisLabel(seriesArray.filter(s => !_isRightAxis(s, seriesArray)));
 
     svg.append('text')
         .attr('transform', 'rotate(-90)')
@@ -382,23 +413,34 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
         .style('fill', '#666')
         .text('Date');
 
-    // ── Tooltip ───────────────────────────────────────────────────────────────
-    _buildTooltip(svg, dataG, seriesArray, x, y, yForSeries, width, height, needsDualY, currentPercentileData, isMulti);
-
-    // ── Zoom ──────────────────────────────────────────────────────────────────
-    _zoom = d3.zoom()
-        .scaleExtent([MIN_CHART_ZOOM, MAX_CHART_ZOOM])
-        .extent([[0, 0], [width, height]])
-        .on('zoom', event => _zoomed(event, x, y, yRight, yForSeries, seriesArray, svg, dataG, pctBandData, width, height, isMulti));
-
-    svg.call(_zoom);
-
-    // ── Cache context for incremental overlay updates ─────────────────────────
+    // ── Cache context for overlay updates, tooltip and zoom ───────────────────
     _chartState = {
         seriesArray, currentPercentileData, x, y, yRight, yForSeries,
         svg, dataG, bandG, pctBandData, pctHasGaps,
         width, height, margin, isMulti, needsDualY,
     };
+    const state = _chartState;
+
+    _buildTooltip(state);
+
+    // ── Zoom ──────────────────────────────────────────────────────────────────
+    _zoom = d3.zoom()
+        .scaleExtent([MIN_CHART_ZOOM, MAX_CHART_ZOOM])
+        .extent([[0, 0], [width, height]])
+        .on('zoom', event => _zoomed(event, state));
+
+    svg.call(_zoom);
+}
+
+/**
+ * Forget the current chart. Call when a load starts, so overlay toggles and late
+ * percentile data cannot act on the previous gage's chart.
+ */
+export function clearChartState() {
+    _chartState = null;
+    _currentX   = null;
+    _zoom       = null;
+    _tooltip?.style('opacity', 0);
 }
 
 // ── Incremental overlay updates ───────────────────────────────────────────────
@@ -455,7 +497,7 @@ export function updateChartOverlays({ showBands = false, showStats = false, pctD
     // ── Stat lines ────────────────────────────────────────────────────────────
     svg.selectAll('.stats-line').remove();
     if (!isMulti && showStats) {
-        const vals   = seriesArray[0].data.map(d => d.value);
+        const vals   = validReadings(seriesArray[0].data).map(d => d.value);
         const mean   = d3.mean(vals);
         const minVal = d3.min(vals);
         const maxVal = d3.max(vals);
@@ -523,12 +565,14 @@ function _updateLegend(mean, min, max, paramCode, currentPercentileData, showBan
 // ── Internal zoom handler ─────────────────────────────────────────────────────
 
 /**
- * D3 zoom event handler. Takes all chart state as explicit parameters to avoid
- * stale closures — D3 zoom fires events asynchronously, so module-level variables
- * for scales/data would reflect the *latest* render, not the one this handler was
- * set up for. Explicit params ensure each zoom instance is fully self-contained.
+ * D3 zoom event handler. `state` is the _chartState object of the chart this handler
+ * was attached to. updateChartOverlays mutates that object, so percentile bands that
+ * arrive after the first render are included. Events from a chart that has since been
+ * replaced (e.g. the tail of a zoom transition) are ignored.
  */
-function _zoomed(event, x, y, yRight, yForSeries, seriesArray, svg, dataG, pctBandData, width, height, isMulti) {
+function _zoomed(event, state) {
+    if (state !== _chartState) return;
+    const { x, y, yForSeries, seriesArray, svg, bandG, pctBandData, width, height, isMulti } = state;
     const newX = event.transform.rescaleX(x);
     _currentX  = newX;
 
@@ -538,17 +582,11 @@ function _zoomed(event, x, y, yRight, yForSeries, seriesArray, svg, dataG, pctBa
             .tickFormat(d3.timeFormat('%m/%d')));
 
     if (!isMulti) {
-        const zLine = d3.line()
-            .x(d => newX(d.date)).y(d => y(d.value)).curve(d3.curveMonotoneX);
-        const zArea = d3.area()
-            .x(d => newX(d.date)).y0(height).y1(d => y(d.value)).curve(d3.curveMonotoneX);
-
-        svg.select('.line-main').attr('d', zLine(seriesArray[0].data));
-        svg.select('.area-main').attr('d', zArea(seriesArray[0].data));
+        svg.select('.line-main').attr('d', _lineGen(newX, y)(seriesArray[0].data));
+        svg.select('.area-main').attr('d', _areaGen(newX, y, height)(seriesArray[0].data));
 
         if (pctBandData?.length) {
             const zBand  = d3.area().x(d => newX(d.date)).curve(d3.curveMonotoneX);
-            const bandG  = dataG.select('.band-layer');
             const outers = bandG.selectAll('.pct-outer').nodes();
             if (outers[0]) d3.select(outers[0]).attr('d', zBand.y0(d => y(d.P10)).y1(d => y(d.P25))(pctBandData));
             if (outers[1]) d3.select(outers[1]).attr('d', zBand.y0(d => y(d.P75)).y1(d => y(d.P90))(pctBandData));
@@ -556,10 +594,7 @@ function _zoomed(event, x, y, yRight, yForSeries, seriesArray, svg, dataG, pctBa
         }
     } else {
         seriesArray.forEach((s, i) => {
-            const ys = yForSeries[i];
-            svg.select(`.line-series-${i}`)
-                .attr('d', d3.line()
-                    .x(d => newX(d.date)).y(d => ys(d.value)).curve(d3.curveMonotoneX)(s.data));
+            svg.select(`.line-series-${i}`).attr('d', _lineGen(newX, yForSeries[i])(s.data));
         });
     }
 }

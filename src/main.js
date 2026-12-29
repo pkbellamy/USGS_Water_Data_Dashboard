@@ -2,10 +2,11 @@ import { loadSettings, saveSettings } from './api/storage.js';
 import { loadWatchlistData, addEntryToActiveList, removeEntry, isInActiveList } from './api/watchlist.js';
 import { fetchSiteTimeSeries, fetchPercentileStats } from './api/usgs.js';
 import { parseSeriesFromResponse } from './utils/parse.js';
-import { SERIES_COLORS, FETCH_TIMEOUT_MS, MAX_SERIES, getParamName, getParamUnit } from './constants.js';
+import { validReadings } from './utils/stats.js';
+import { SERIES_COLORS, FETCH_TIMEOUT_MS, MAX_SERIES, MAX_CHART_UNITS, getParamName, getParamUnit } from './constants.js';
 import { escapeHtml } from './utils/format.js';
 
-import { renderChart, updateChartOverlays, resetZoom, zoomIn, zoomOut } from './ui/chart.js';
+import { renderChart, updateChartOverlays, clearChartState, resetZoom, zoomIn, zoomOut } from './ui/chart.js';
 import {
     showError, showErrorHtml, displayStatistics, displaySiteInfo,
     displayQualifierNotice, displayAdditionalParameters, initSiteInfoEvents,
@@ -36,7 +37,8 @@ import {
 // ── Global runtime state ──────────────────────────────────────────────────────
 let currentData           = null;  // Array of series | null
 let currentPercentileData = null;  // null | false | 'error' | Map<"MM-DD", {P10..P90}>
-let fetchController       = null;  // AbortController for in-flight requests
+let fetchController       = null;  // AbortController for the load in flight; null when idle
+let _loadId               = 0;     // number of the latest load; results from older loads are ignored
 let _multiMethodData      = null;  // { apiData, parameterCode, color, methods[] } when multiple measurement methods exist
 let _fetchRequestId       = 0;     // number of the latest fetchData call; older calls still waiting on detection give up
 let _currentSiteLoc       = null;  // { lat, lon } of the most recently loaded gage, for map centering
@@ -61,8 +63,9 @@ function _syncBackToMapBar() {
 
 function buildExportFilename(ext) {
     const s0    = currentData[0];
-    const start = s0.data[0].date.toISOString().slice(0, 10);
-    const end   = s0.data[s0.data.length - 1].date.toISOString().slice(0, 10);
+    const data  = validReadings(s0.data);
+    const start = data[0].date.toISOString().slice(0, 10);
+    const end   = data[data.length - 1].date.toISOString().slice(0, 10);
     const sfx   = currentData.length > 1 ? '_comparison' : '';
     return `usgs_${s0.siteCode}_${s0.parameterCode}_${start}_${end}${sfx}.${ext}`;
 }
@@ -90,7 +93,7 @@ function exportCSV() {
         const seriesLabel = isMulti
             ? `"${(s.siteName + ' — ' + getParamName(s.parameterCode)).replace(/"/g, '""')}"`
             : `"${s.siteName.replace(/"/g, '""')}"`;
-        s.data.forEach(d => {
+        validReadings(s.data).forEach(d => {
             const dt    = d.date.toISOString().replace('T', ' ').slice(0, 19);
             const quals = (d.qualifiers || []).join(' ');
             rows.push(`${seriesLabel},${s.siteCode},"${s.siteName.replace(/"/g, '""')}",${s.parameterCode},"${getParamName(s.parameterCode).replace(/"/g, '""')}",${dt},${d.value},${getParamUnit(s.parameterCode)},${quals}`);
@@ -106,7 +109,7 @@ function exportJSON() {
         site:      { number: s.siteCode, name: s.siteName },
         parameter: { code: s.parameterCode, name: getParamName(s.parameterCode), unit: getParamUnit(s.parameterCode) },
         timezone:  s.tzLabel || null,
-        records:   s.data.map(toRecord),
+        records:   validReadings(s.data).map(toRecord),
     });
     const payload = currentData.length > 1 ? currentData.map(toSeries) : toSeries(currentData[0]);
     triggerDownload(JSON.stringify(payload, null, 2), buildExportFilename('json'), 'application/json');
@@ -199,40 +202,56 @@ function _resetLoadingUI(panelIds) {
 }
 
 /**
- * Split Promise.allSettled results and parse each fulfilled response into a series.
- * Returns { parsedSeries, failedSeries } or null if a fatal "no data" error occurs
- * (error already shown to user; caller should return immediately on null).
+ * Turn Promise.allSettled results into parsed series. A comparison series that cannot
+ * be shown is reported in failedSeries and does not stop the others.
+ * Returns { parsedSeries, failedSeries: { idx, note }[] }, or null if the primary has no
+ * usable data (error already shown to user; caller should return immediately on null).
+ * Throws if nothing at all could be loaded.
  */
 function _parseFetchResults(settled, allRequests) {
-    const results = [], failedSeries = [];
-    settled.forEach((r, i) => {
-        if (r.status === 'fulfilled') results.push({ idx: i, data: r.value });
-        else failedSeries.push({ idx: i, reason: r.reason });
-    });
+    const loaded = [], failedSeries = [];
 
-    if (results.length === 0) throw new Error('All series failed to load.');
-
-    const parsedSeries = [];
-    for (const { idx, data } of results) {
+    for (const [idx, result] of settled.entries()) {
         const { siteNumber: sn, parameterCode: pc, colorIdx } = allRequests[idx];
+        const isPrimary = idx === 0;
 
+        if (result.status === 'rejected') {
+            failedSeries.push({ idx, note: 'request failed' });
+            continue;
+        }
+
+        const data = result.value;
         if (!data.value?.timeSeries?.length) {
-            showErrorHtml(
-                `No data available for site ${escapeHtml(sn)} with parameter ${getParamName(pc)}.<br><br>` +
-                'Possible reasons: parameter not measured at this site, no data for the date range, or incorrect site number.'
-            );
-            return null;
+            if (isPrimary) {
+                showErrorHtml(
+                    `No data available for site ${escapeHtml(sn)} with parameter ${getParamName(pc)}.<br><br>` +
+                    'Possible reasons: parameter not measured at this site, no data for the date range, or incorrect site number.'
+                );
+                return null;
+            }
+            failedSeries.push({ idx, note: 'no data available' });
+            continue;
         }
 
-        let parsed;
         try {
-            parsed = parseSeriesFromResponse(data, pc, SERIES_COLORS[colorIdx]);
+            loaded.push({ idx, parsed: parseSeriesFromResponse(data, pc, SERIES_COLORS[colorIdx]), apiData: data });
         } catch (e) {
-            showError(e.message);
-            return null;
+            if (isPrimary) {
+                showError(e.message);
+                return null;
+            }
+            failedSeries.push({ idx, note: e.message });
         }
-        parsedSeries.push({ parsed, apiData: data, isPrimary: idx === 0 });
     }
+
+    if (loaded.length === 0) throw new Error('All series failed to load.');
+
+    // A chart has two Y axes, so series in a third unit cannot be shown with the others
+    const unitOf       = s => getParamUnit(s.parsed.parameterCode);
+    const units        = [...new Set(loaded.map(unitOf))].slice(0, MAX_CHART_UNITS);
+    const parsedSeries = loaded.filter(s => units.includes(unitOf(s)));
+    loaded.filter(s => !units.includes(unitOf(s)))
+        .forEach(s => failedSeries.push({ idx: s.idx, note: `a chart can show only ${MAX_CHART_UNITS} units` }));
 
     return { parsedSeries, failedSeries };
 }
@@ -240,20 +259,22 @@ function _parseFetchResults(settled, allRequests) {
 /**
  * Render all UI panels after a successful fetch + parse.
  * Sets currentData as a side-effect.
+ * Labels come from the series that loaded, which may not include the requested primary.
  */
-function _renderLoadedData(parsedSeries, failedSeries, parameterCode, allRequests) {
-    currentData   = parsedSeries.map(s => s.parsed);
+function _renderLoadedData(parsedSeries, failedSeries, allRequests) {
+    currentData         = parsedSeries.map(s => s.parsed);
+    const parameterCode = currentData[0].parameterCode;
     const isMulti = currentData.length > 1;
 
     // Warn about partial failures (without aborting)
     if (failedSeries.length > 0) {
         const descs = failedSeries.map(f => {
             const req = allRequests[f.idx];
-            return `${escapeHtml(req.siteNumber)} / ${getParamName(req.parameterCode)}`;
+            return `${escapeHtml(req.siteNumber)} / ${getParamName(req.parameterCode)} (${escapeHtml(f.note)})`;
         });
         const noticeEl = document.getElementById('multipleSeriesNotice');
         noticeEl.className = 'info-notice';
-        noticeEl.innerHTML = `<strong>Warning:</strong> Could not load: ${descs.join('; ')}. Displaying available series only.`;
+        noticeEl.innerHTML = `<strong>Warning:</strong> Not shown: ${descs.join('; ')}. Displaying available series only.`;
         noticeEl.style.display = 'block';
     }
 
@@ -274,7 +295,7 @@ function _renderLoadedData(parsedSeries, failedSeries, parameterCode, allRequest
         }
     }
 
-    // Site info (primary series)
+    // Site info (first loaded series)
     const primaryTs = parsedSeries[0].apiData.value.timeSeries.find(
         ts => ts.variable.variableCode[0].value === parameterCode
     );
@@ -341,7 +362,7 @@ async function _waitForDetection() {
 async function fetchData() {
     if (!await _waitForDetection()) return;
 
-    pruneEmptySeriesRows();
+    pruneEmptySeriesRows(doSaveSettings);
 
     const { siteNumber, parameterCode, startDate, endDate } = _getFormState();
     const series = getComparisonSeries();
@@ -351,12 +372,20 @@ async function fetchData() {
 
     closeBrowseMap();
     clearViewportSiteSelect();
+
+    // Drop everything about the previous gage, so nothing of it can appear beside
+    // this load's results or error
+    const loadId = ++_loadId;
+    currentData           = null;
     currentPercentileData = null;
+    _multiMethodData      = null;
+    clearChartState();
 
     if (fetchController) fetchController.abort();
-    fetchController = new AbortController();
+    const controller = new AbortController();
+    fetchController  = controller;
     let fetchTimedOut = false;
-    const tid = setTimeout(() => { fetchTimedOut = true; fetchController.abort(); }, FETCH_TIMEOUT_MS);
+    const tid = setTimeout(() => { fetchTimedOut = true; controller.abort(); }, FETCH_TIMEOUT_MS);
 
     const fetchBtn = document.getElementById('fetchData');
     fetchBtn.disabled = true;
@@ -372,25 +401,24 @@ async function fetchData() {
 
         const settled = await Promise.allSettled(
             allRequests.map(req =>
-                fetchSiteTimeSeries(req.siteNumber, req.parameterCode, startDate, endDate, fetchController.signal))
+                fetchSiteTimeSeries(req.siteNumber, req.parameterCode, startDate, endDate, controller.signal))
         );
+        if (loadId !== _loadId) return;  // a newer load has taken over
 
         const parseResult = _parseFetchResults(settled, allRequests);
         if (!parseResult) return;  // fatal error already shown
 
         const { parsedSeries, failedSeries } = parseResult;
-        _renderLoadedData(parsedSeries, failedSeries, parameterCode, allRequests);
+        _renderLoadedData(parsedSeries, failedSeries, allRequests);
         const isMulti = currentData.length > 1;
 
         // A2: Fetch percentile stats asynchronously (single-series only)
         if (!isMulti) {
             const siteCode  = currentData[0].siteCode;
             const paramCode = currentData[0].parameterCode;
-            const snapKey   = `${siteCode}|${paramCode}`;
             fetchPercentileStats(siteCode, paramCode).then(stats => {
-                // Bail if the user has navigated to a different site or parameter
-                if (!currentData || currentData.length > 1) return;
-                if (`${currentData[0].siteCode}|${currentData[0].parameterCode}` !== snapKey) return;
+                // These percentiles belong to this load's gage only
+                if (loadId !== _loadId) return;
                 currentPercentileData = stats ?? false;
                 if (document.getElementById('showStats').checked) {
                     displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
@@ -422,7 +450,10 @@ async function fetchData() {
 
     } finally {
         clearTimeout(tid);
-        fetchBtn.disabled = false;
+        if (loadId === _loadId) {
+            fetchController   = null;
+            fetchBtn.disabled = false;
+        }
     }
 }
 
@@ -492,7 +523,8 @@ async function onWatchlistLoad(siteId, paramCd) {
  */
 function onWatchlistCompare(siteId, paramCd) {
     closeWatchlistDrawer();
-    if (!currentData) {
+    // currentData is also null while a load is running; that load's primary still counts
+    if (!currentData && !fetchController) {
         onWatchlistLoad(siteId, paramCd);
         return;
     }

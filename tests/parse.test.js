@@ -201,25 +201,43 @@ describe('parseSeriesFromResponse', () => {
         expect(result.data[0].date).toBeInstanceOf(Date);
     });
 
-    it('filters out USGS_MISSING sentinel values (-999999)', () => {
+    it('keeps USGS_MISSING readings (-999999) as nulls with their qualifiers', () => {
         const response = makeUsgsResponse([
-            makeValue('2024-01-01T00:00:00Z', -999999),
+            makeValue('2024-01-01T00:00:00Z', -999999, ['P', 'Ice']),
             makeValue('2024-01-01T01:00:00Z', 100),
             makeValue('2024-01-01T02:00:00Z', 110),
         ]);
         const result = parseSeriesFromResponse(response, '00060', '#fff');
-        expect(result.data).toHaveLength(2);
-        expect(result.data.every(d => d.value !== -999999)).toBe(true);
+        expect(result.data.map(d => d.value)).toEqual([null, 100, 110]);
+        expect(result.data[0].qualifiers).toEqual(['P', 'Ice']);
     });
 
-    it('filters out NaN values', () => {
+    it('turns non-numeric values into nulls', () => {
         const response = makeUsgsResponse([
             makeValue('2024-01-01T00:00:00Z', 'Ice'),
             makeValue('2024-01-01T01:00:00Z', 100),
             makeValue('2024-01-01T02:00:00Z', 110),
         ]);
         const result = parseSeriesFromResponse(response, '00060', '#fff');
-        expect(result.data).toHaveLength(2);
+        expect(result.data.map(d => d.value)).toEqual([null, 100, 110]);
+    });
+
+    it('throws when only one reading is valid, however many are missing', () => {
+        const response = makeUsgsResponse([
+            makeValue('2024-01-01T00:00:00Z', -999999),
+            makeValue('2024-01-01T01:00:00Z', 100),
+            makeValue('2024-01-01T02:00:00Z', -999999),
+        ]);
+        expect(() => parseSeriesFromResponse(response, '00060', '#fff')).toThrow('Only one data point');
+    });
+
+    it('says why when every reading is missing', () => {
+        const response = makeUsgsResponse([
+            makeValue('2024-01-01T00:00:00Z', -999999, ['P', 'Ice']),
+            makeValue('2024-01-01T01:00:00Z', -999999, ['P', 'Ssn']),
+        ]);
+        expect(() => parseSeriesFromResponse(response, '00060', '#fff'))
+            .toThrow('USGS marked the readings as: Ice affected, Seasonal.');
     });
 
     it('throws when no matching parameter series found', () => {
