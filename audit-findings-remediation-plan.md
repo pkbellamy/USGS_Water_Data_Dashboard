@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-28
 - **Code reviewed:** `src/` as of `827ea73` on `review-full-audit` (unchanged since `3e6f10c`)
-- **Status:** batch 1 is done on the local branch `fix-batch-1-wrong-data` (not merged or deployed). Batches 2–4 have not started.
+- **Status:** batches 1 and 2 are done on the local branches `fix-batch-1-wrong-data` and `fix-batch-2` (not merged or deployed). Batches 3 and 4 have not started.
 
 This document merges three reports into one deduplicated list, ordered by risk to users:
 
@@ -239,7 +239,7 @@ Each batch gets its own commits. Each behavior fix gets a test that fails before
 | Batch | Items | Timing |
 |---|---|---|
 | 1. Wrong data (**done**) | 2, 3, 4, 5, 6, 7, 21 | First |
-| 2. Blocked tasks | 8, 9, 10, 11, 12, 13, 17, 18, 25 | Before January 11 |
+| 2. Blocked tasks (**done**) | 8, 9, 10, 11, 12, 13, 17, 18, 25 | Before January 11 |
 | 3. USGS migration | 1, 14, 15, 16, 27, 44 | **Live before January 25** |
 | 4. Safeguards | 20, 28, 29, 30, 38, 39 | Watchlist export before any change of web address |
 | Backlog | 19, 22, 23, 24, 26, 31–37, 40–43 | After the migration |
@@ -263,6 +263,16 @@ Mostly small fixes in `main.js`, `chart.js`, `controls.js` and `series.js` that 
 - Comparison titles and axes match the data shown.
 
 ### Batch 2: blocked tasks
+
+**Status:** done 2026-12-28. Notes for later batches:
+- `src/api/request.js` holds the shared time limit and error messages. `browseMapConditions.js` and the percentile request do not use it yet; move them in batch 3.
+- A parameter counts as discontinued after 30 days without data (`PARAM_ACTIVE_DAYS`). It stays selectable, and a saved or watchlist choice of one is kept.
+- The chart service answers an unknown site with an empty 200, not a 404. Only parameter detection can tell that a site does not exist.
+- Part of item 19 is done: a late gage list no longer replaces the list for a newer state.
+- Part of item 38 is done: only known parameter codes are accepted from saved settings. The two calls still need escaping.
+- Damaged watchlist entries are skipped, and the next save drops them for good. The backup in item 20 should come before that.
+- Items 8 and 25 were checked by hand in Chrome, not by an automated test. Cover them in the batch 4 smoke test.
+- On phones the chart is still well below the station details, so users must scroll to it.
 
 **Done when:**
 - The main flow works at 375×667.

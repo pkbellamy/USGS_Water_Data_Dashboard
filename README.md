@@ -81,7 +81,7 @@ npm run preview    # serve the dist/ build locally to verify
 ### Run tests
 
 ```bash
-npm test           # Vitest unit test suite (224 tests)
+npm test           # Vitest unit test suite (266 tests)
 ```
 
 ---
@@ -215,7 +215,7 @@ The USGS sites API returns a limited number of results per request. For states w
 Not every site measures every parameter. Use **Detect** after entering a site number to see what is actually available at that site, then select from the populated dropdown.
 
 **Fetch timed out**
-Requests time out after 30 seconds. Large date ranges (> 60 days) return a high volume of data and are most likely to hit this limit. Try a shorter date range, or retry — USGS API availability can vary.
+Requests time out after 30 seconds (60 for a state's gage list). Large date ranges (> 60 days) return a high volume of data and are most likely to hit this limit. Try a shorter date range, or retry — USGS API availability can vary.
 
 **Partial data in comparison mode**
 If one series in a comparison fails to load, the others are still rendered and the failed series is flagged with an inline warning. A **Retry** button re-runs all series.
@@ -235,6 +235,17 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 ---
 
 ## Changelog
+
+### Unreleased — Audit batch 2: blocked tasks
+
+- Fixed: On phones, Load Data and the map are both on screen; the map legend starts folded, the inset maps are hidden and the map controls are smaller
+- Fixed: A gage picked from either list can be loaded again and is restored after a refresh
+- Fixed: Choosing a state always loads it, including from the "Visible in map" list and for distant states in short windows
+- Fixed: Parameters that are still measured are preferred; ones with no readings in the last 30 days are listed last with the date of their last data
+- Fixed: The map opens without waiting for parameter detection, and despite damaged saved settings or watchlists
+- Fixed: Timeouts, refused requests (403/429), unknown sites and connection failures each show their own message
+- Fixed: Maps can be opened again after a failed Leaflet download
+- Fixed: Keyboard focus no longer enters the closed watchlist drawer
 
 ### Unreleased — Audit batch 1: wrong data
 
