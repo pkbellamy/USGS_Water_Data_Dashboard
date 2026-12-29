@@ -241,7 +241,7 @@ Each batch gets its own commits. Each behavior fix gets a test that fails before
 | 1. Wrong data (**done**) | 2, 3, 4, 5, 6, 7, 21 | First |
 | 2. Blocked tasks (**done**) | 8, 9, 10, 11, 12, 13, 17, 18, 25 | Before January 11 |
 | 3. USGS migration (**written, not live**) | 1, 14, 15, 16, 27, 44 | **Live before January 25** |
-| 4. Safeguards | 20, 28, 29, 30, 38, 39 | Watchlist export before any change of web address |
+| 4. Safeguards (**next**) | 20, 28, 29, 30, 38, 39 | Watchlist export before any change of web address |
 | Backlog | 19, 22, 23, 24, 26, 31–37, 40–43 | After the migration |
 
 ### Batch 1: wrong data
@@ -388,7 +388,12 @@ GitHub limits: scheduled workflows run only from the default branch, can run lat
 
 ### Batch 4: safeguards
 
-Steps 1 and 2 do not depend on the migration and can be done earlier.
+**Status:** not started as of 2026-12-29. Next: branch off `fix-batch-3` and do steps 1 to 5 as local commits. Start with step 3, because damaged watchlist entries are lost for good at the next save. Step 6 needs the owner. The checks in steps 4 and 5 only run once they are on GitHub.
+
+**From earlier batches:**
+- Step 3: keep a copy of the saved watchlists before damaged entries are dropped (batch 2 notes).
+- Step 4: the browser test should cover items 8 and 25, which were only checked by hand, and must not depend on live USGS requests, because of the limit. `stubUsgs` in `tests/helpers.js` and `tests/fixtures/` hold sample responses. Comparison charts have not been checked in a browser since the migration.
+- Step 5: also warn when the daily map files are old (their `generated` time), and when the schedule has been turned off.
 
 1. Run `npm audit fix`, then try the Vitest upgrade separately.
 2. Escape the saved parameter name (item 38).
