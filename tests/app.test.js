@@ -25,23 +25,22 @@ const el    = id => document.getElementById(id);
 const text  = id => el(id).textContent;
 const shown = id => el(id).style.display !== 'none';
 
-/** USGS-style response. A value of null becomes the missing-data sentinel, flagged as ice. */
-function response(site, param, values) {
-    const start = Date.now() - values.length * 3_600_000;
-    return { value: { timeSeries: [{
-        variable:   { variableCode: [{ value: param }], variableName: param, unit: { unitCode: 'u' } },
-        sourceInfo: {
-            siteName: `Site ${site}`, siteCode: [{ value: site }], siteProperty: [],
-            geoLocation: { geogLocation: { latitude: 40, longitude: -80 } },
-        },
-        values: [{ method: [], value: values.map((v, i) => ({
-            dateTime:   new Date(start + i * 3_600_000).toISOString(),
-            value:      String(v ?? -999999),
-            qualifiers: v === null ? ['P', 'Ice'] : ['P'],
-        })) }],
-    }] } };
+/** fetchSiteTimeSeries result with one sensor per list of values. A value of null is missing, flagged as ice. */
+function response(site, param, ...sensors) {
+    return {
+        site: { id: `USGS-${site}`, code: site, name: `Site ${site}`, lat: 40, lon: -80, zone: { iana: 'America/Chicago', label: null } },
+        parameterCode: param,
+        series: sensors.map((values, s) => ({
+            id: `sensor${s}`, label: `Sensor ${s}`,
+            data: values.map((value, i) => ({
+                date:       new Date(Date.now() - (values.length - i) * 3_600_000),
+                value,
+                qualifiers: value === null ? ['P', 'Ice'] : ['P'],
+            })),
+        })),
+    };
 }
-const EMPTY = { value: { timeSeries: [] } };
+const EMPTY = { series: [] };
 
 /** Percentiles for every day of the year that rate a value of 50 as `normal` or as a record. */
 function percentiles(P25, P75) {
@@ -205,7 +204,46 @@ describe('missing readings', () => {
         const [csv, json] = blobs;
         expect(csv.split('\n')).toHaveLength(3);    // header + 2 readings
         expect(csv).not.toContain('null');
+        expect(csv.split('\n')[0]).toContain(',datetime_utc,');
         expect(JSON.parse(json).records.map(r => r.value)).toEqual([5, 7]);
+    });
+});
+
+// ── Several sensors ───────────────────────────────────────────────────────────
+
+describe('a site with several sensors', () => {
+    const PCT = { sensor0: percentiles(25, 75), sensor1: percentiles(1, 2) };   // 50 is normal, then much above
+    beforeEach(async () => {
+        api.fetchPercentileStats.mockImplementation(async (site, param, sensorId) => PCT[sensorId]);
+        serve({ '1|00060': response('1', '00060', [50, 50], [null, 50, 50], [null, null]) });
+        await enterSite('1');
+        await clickLoad();
+    });
+    const buttons = () => [...document.querySelectorAll('.method-btn')];
+
+    it('offers the sensors that have data', () => {
+        expect(buttons().map(b => b.textContent)).toEqual(['Sensor 0', 'Sensor 1']);
+        expect(text('statsPanel')).toContain('Near Normal');
+    });
+
+    it('rates each sensor against its own history', async () => {
+        buttons()[1].click();
+        expect(text('statsPanel')).not.toContain('Condition');   // the first sensor's no longer applies
+        expect(text('qualifierNotice')).toContain('Ice-affected');
+        await flush();
+        expect(text('statsPanel')).toContain('Much Above Normal');
+        expect(buttons()[1].className).toContain('method-btn-active');
+    });
+
+    it('ignores percentiles of a sensor that is no longer shown', async () => {
+        const late = deferred();
+        api.fetchPercentileStats.mockReturnValueOnce(late.promise);
+        buttons()[1].click();
+        buttons()[0].click();
+        await flush();
+        late.resolve(PCT.sensor1);
+        await flush();
+        expect(text('statsPanel')).toContain('Near Normal');
     });
 });
 

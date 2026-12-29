@@ -1,4 +1,4 @@
-import { toMonthDay } from './format.js';
+import { startOfDay, toDay } from './timezone.js';
 import { MIN_RANK_YEARS } from '../constants.js';
 
 /**
@@ -16,9 +16,9 @@ export function validReadings(data) {
  * Returns { direction, arrow, cssClass }.
  *
  * NOTE — design intent: this function expects a longer series (≥10 points) and uses a
- * 5% relative threshold over a 10%-window sample. The browse map (_parseIV in
- * browseMap.js) uses a different two-point delta with a 2%/0.05 absolute threshold
- * because only two readings are available in the short BROWSE_MAP_PERIOD window.
+ * 5% relative threshold over a 10%-window sample. The browse map (_trend in
+ * api/conditions.js) uses a different two-point delta with a 2%/0.05 absolute threshold
+ * because only two readings are available in its short lookback window.
  * Both implementations are intentionally divergent.
  */
 export function calculateTrend(data) {
@@ -43,17 +43,16 @@ export function calculateTrend(data) {
 /**
  * Build an array of { date, P10, P25, P75, P90 } for each calendar day in [xStart, xEnd].
  * Looks up each day in pctMap (keyed by "MM-DD"); days with no entry are skipped.
+ * Days begin at midnight in `zone`, the gage's time zone.
  */
-export function buildPercentileBandData(xStart, xEnd, pctMap) {
+export function buildPercentileBandData(xStart, xEnd, pctMap, zone) {
     const result = [];
     let skipped = 0;
-    const d = new Date(xStart);
-    d.setHours(0, 0, 0, 0);
-    while (d <= xEnd) {
-        const p  = pctMap.get(toMonthDay(d));
-        if (p) result.push({ date: new Date(d), P10: p.P10, P25: p.P25, P75: p.P75, P90: p.P90 });
+    const first = toDay(xStart, zone);
+    for (let i = 0, date = startOfDay(first, zone); date <= xEnd; date = startOfDay(first, zone, ++i)) {
+        const p = pctMap.get(toDay(date, zone).slice(5));
+        if (p) result.push({ date, P10: p.P10, P25: p.P25, P75: p.P75, P90: p.P90 });
         else skipped++;
-        d.setDate(d.getDate() + 1);
     }
     return { data: result, hasGaps: skipped > 0 };
 }

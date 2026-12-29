@@ -4,12 +4,10 @@
 // "Load Full Data" button that closes the overlay and triggers a data load.
 
 import { loadLeaflet } from './map.js';
-import { escapeHtml, formatRelativeTime } from '../utils/format.js';
-import { STATE_NAMES, getParamLabel, USGS_MISSING, CONDITION_COLORS } from '../constants.js';
+import { escapeHtml } from '../utils/format.js';
+import { STATE_NAMES, CONDITION_COLORS } from '../constants.js';
 import { fetchSitesForState } from '../api/usgs.js';
-import { parseRdbRows } from '../utils/parse.js';
-import { classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
-import { fetchStateConditions } from './browseMapConditions.js';
+import { fetchStateConditions, rateGages } from '../api/conditions.js';
 import { buildLoadingPopup, buildConditionsPopup, runSearch } from './browseMapPopup.js';
 
 // ── State bounding boxes [minLat, minLon, maxLat, maxLon] ────────────────────
@@ -121,9 +119,14 @@ let _stateOnOpen       = null;  // state picked while the map library was still 
 let _nameFilter        = '';    // active gage name/number query, or '' = no filter
 let _nameFilterTimer       = null;  // debounce setTimeout ID for name filter input
 let _viewportNotifyTimer   = null;  // debounce setTimeout ID for _notifyViewportSites
-const _siteIndex     = new Map(); // siteCode → { name, lat, lon, condition, trend, value, unit, paramCode, dateTime, marker }
-const _loadedStates  = new Set();
+let _ratingTimer           = null;  // debounce setTimeout ID for _rateVisibleGages
+const _siteIndex     = new Map(); // siteCode → { id, name, lat, lon, zone, state, marker, condition, …reading } (see api/conditions.js)
+const _loadedStates  = new Set(); // states whose gages are on the map
 const _pendingStates = new Set();
+const _failedStates  = new Set(); // states whose gage list could not be loaded
+const _conditionStates  = new Set(); // states whose conditions are loaded or loading
+const _failedConditions = new Set(); // states whose conditions could not be loaded
+const _ratingInFlight   = new Set(); // siteCodes whose percentiles are being fetched
 const _stateLayerMap = new Map(); // stateCode → L.geoJSON feature layer (built once per open)
 
 // ── Public API ────────────────────────────────────────────────────────────────
@@ -170,11 +173,17 @@ export function closeBrowseMap(saveState = false) {
     _nameFilterTimer       = null;
     clearTimeout(_viewportNotifyTimer);
     _viewportNotifyTimer   = null;
+    clearTimeout(_ratingTimer);
+    _ratingTimer           = null;
     _stateLayerMap.clear();
     // _stateGeoJson intentionally not cleared — cache persists across reopens
-    _siteIndex.clear();
-    _loadedStates.clear();
-    _pendingStates.clear();
+    _clearLoadState();
+}
+
+/** Forget every gage and every request made for them. */
+function _clearLoadState() {
+    for (const collection of [_siteIndex, _loadedStates, _pendingStates, _failedStates,
+        _conditionStates, _failedConditions, _ratingInFlight]) collection.clear();
 }
 
 export function clearSavedMapState() {
@@ -268,8 +277,7 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
         _loadHandler = null;
     }
     if (_map) { _map.remove(); _map = null; }
-    _loadedStates.clear();
-    _pendingStates.clear();
+    _clearLoadState();
     _stateFilter = null;
     _stateOnOpen = null;
     _nameFilter  = '';
@@ -648,8 +656,11 @@ async function _loadVisibleStates() {
         return;
     }
 
-    const toLoad = (_stateFilter ? [_stateFilter] : _getVisibleStates())
-        .filter(c => !_loadedStates.has(c) && !_pendingStates.has(c));
+    const inView = _stateFilter ? [_stateFilter] : _getVisibleStates();
+    inView.filter(c => _loadedStates.has(c)).forEach(_loadConditions);   // only those that failed before
+    _scheduleRating();
+
+    const toLoad = inView.filter(c => !_loadedStates.has(c) && !_pendingStates.has(c));
     if (toLoad.length === 0) {
         _scheduleNotifyViewport();
         return;
@@ -672,11 +683,12 @@ async function _loadVisibleStates() {
             sites = await _fetchSitesWithCoords(code);
         } catch (_) {
             _pendingStates.delete(code);
-            if (_map && statusEl) statusEl.textContent =
-                `Couldn't load gages for ${code} — pan or zoom to retry`;
+            _failedStates.add(code);
+            _updateStatusBar();
             return;
         }
         _pendingStates.delete(code);
+        _failedStates.delete(code);
         if (!_map) return;                 // map was closed while the request was in flight
         _loadedStates.add(code);
         if (sites.length > 0) _addSitesToCluster(sites, null, code);
@@ -684,10 +696,63 @@ async function _loadVisibleStates() {
         _scheduleNotifyViewport();
 
         // Colors load async per state and never block marker display
-        if (sites.length > 0) {
-            fetchStateConditions(code, sites.map(s => s.code))
-                .then(condData => _applyConditionColors(condData))
-                .catch(() => {});
+        _loadConditions(code);
+    }));
+}
+
+/**
+ * Load current conditions for a state whose gages are on the map. Does nothing if they are
+ * loaded or loading. After a failure the next pan or zoom calls this again.
+ */
+async function _loadConditions(state) {
+    if (_conditionStates.has(state)) return;
+    _conditionStates.add(state);
+    const sites = [..._siteIndex].filter(([, e]) => e.state === state)
+        .map(([code, { id, zone }]) => ({ code, id, zone }));
+    try {
+        if (sites.length > 0) _applyConditions(await fetchStateConditions(state, sites));
+        _failedConditions.delete(state);
+    } catch (error) {
+        console.warn(`Conditions for ${state} unavailable:`, error.message);
+        _applyConditions(new Map(sites.map(s => [s.code, { condition: 'load-failed' }])));
+        _conditionStates.delete(state);
+        _failedConditions.add(state);
+    }
+    _updateStatusBar();
+    _scheduleRating();
+}
+
+function _scheduleRating() {
+    clearTimeout(_ratingTimer);
+    _ratingTimer = setTimeout(_rateVisibleGages, 300);
+}
+
+/** Get ratings for the gages in view that the daily percentile file does not cover. */
+async function _rateVisibleGages() {
+    if (!_map) return;
+    const b = _map.getBounds();
+    const n = b.getNorth(), s = b.getSouth(), e = b.getEast(), w = b.getWest();
+    const byState = new Map();
+    for (const [code, entry] of _siteIndex) {
+        if (entry.condition !== 'rating' && entry.condition !== 'rating-failed') continue;
+        if (_ratingInFlight.has(code) || !_inFilterState(entry)) continue;
+        if (entry.lat < s || entry.lat > n || entry.lon < w || entry.lon > e) continue;
+        if (!byState.has(entry.state)) byState.set(entry.state, []);
+        byState.get(entry.state).push({ ...entry, code });
+    }
+
+    await Promise.all([...byState].map(async ([state, gages]) => {
+        gages.forEach(g => _ratingInFlight.add(g.code));
+        const all = condition => new Map(gages.map(g => [g.code, { condition }]));
+        _applyConditions(all('rating'));
+        try {
+            const ratings = await rateGages(state, gages);
+            _applyConditions(new Map([...ratings].map(([code, condition]) => [code, { condition }])));
+        } catch (error) {
+            console.warn(`Percentiles for ${state} unavailable:`, error.message);
+            _applyConditions(all('rating-failed'));
+        } finally {
+            gages.forEach(g => _ratingInFlight.delete(g.code));
         }
     }));
 }
@@ -728,6 +793,14 @@ function _syncMarkerVisibility() {
     }
 }
 
+/** What could not be loaded, for the end of the status bar; '' if nothing failed. */
+function _failureText() {
+    const parts = [];
+    if (_failedStates.size)     parts.push(`gages for ${[..._failedStates].join(', ')}`);
+    if (_failedConditions.size) parts.push(`current conditions for ${[..._failedConditions].join(', ')}`);
+    return parts.length ? ` · Couldn't load ${parts.join(' or ')} — pan or zoom to retry` : '';
+}
+
 /** Update the status bar to reflect the current filter state. Single source of truth. */
 function _updateStatusBar() {
     const statusEl = document.getElementById('browseMapStatus');
@@ -741,9 +814,9 @@ function _updateStatusBar() {
         const total       = activeLayer ? activeLayer.getLayers().length : 0;
         const areasLoaded = _loadedStates.size;
         const areasTotal  = Object.keys(STATE_BOUNDS).length;
-        statusEl.textContent = areasLoaded < areasTotal
+        statusEl.textContent = (areasLoaded < areasTotal
             ? `${total.toLocaleString()} gages loaded (${areasLoaded}/${areasTotal} areas) — pan or zoom to load more`
-            : `${total.toLocaleString()} active gages — hover a marker for conditions`;
+            : `${total.toLocaleString()} active gages — hover a marker for conditions`) + _failureText();
         return;
     }
 
@@ -766,6 +839,7 @@ function _updateStatusBar() {
         text = `Showing ${shown.toLocaleString()} of ${grandTotal.toLocaleString()} loaded gages matching '${_nameFilter}'`;
     }
 
+    text += _failureText();
     if (_stateFilter) {
         statusEl.innerHTML = `${escapeHtml(text)} <button class="bm-clear-filter-btn" type="button">\u2715 Clear filter</button>`;
         statusEl.querySelector('.bm-clear-filter-btn').addEventListener('click', _clearStateFilter);
@@ -833,9 +907,8 @@ function _addSitesToCluster(sites, targetLayer = null, stateCode = null) {
         // All sites (main + inset) go into _siteIndex for condition tracking
         if (!_siteIndex.has(site.code)) {
             _siteIndex.set(site.code, {
-                name: site.name, lat: site.lat, lon: site.lon, state: stateCode,
-                condition: null, trend: null, value: null,
-                unit: null, paramCode: null, dateTime: null, marker: null,
+                id: site.id, name: site.name, lat: site.lat, lon: site.lon, zone: site.zone,
+                state: stateCode, condition: null, marker: null,
             });
         }
         const entry = _siteIndex.get(site.code);
@@ -930,10 +1003,10 @@ function _closeHoverPopup() {
 // ── Data fetchers ─────────────────────────────────────────────────────────────
 
 /**
- * Write condition data from _fetchStateConditions into _siteIndex and
+ * Write condition data (siteCode → fields) into _siteIndex and
  * update each marker's fill/border color in place.
  */
-function _applyConditionColors(condData) {
+function _applyConditions(condData) {
     for (const [code, data] of condData) {
         const entry = _siteIndex.get(code);
         if (!entry) continue;
@@ -947,6 +1020,6 @@ function _applyConditionColors(condData) {
 
 async function _fetchSitesWithCoords(state) {
     const sites = await fetchSitesForState(state);
-    return sites.filter(s => !isNaN(s.lat) && !isNaN(s.lon));
+    return sites.filter(s => Number.isFinite(s.lat) && Number.isFinite(s.lon));   // NaN is null once cached
 }
 

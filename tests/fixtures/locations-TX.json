@@ -1,0 +1,114 @@
+{
+ "recorded": "2026-12-29",
+ "url": "https://api.waterdata.usgs.gov/ogcapi/v1/collections/monitoring-locations/items?f=json&state_code=48&filter-lang=cql-text&filter=site_type_code%20IN%20%28%27ST%27%2C%27ST-CA%27%2C%27ST-DCH%27%2C%27ST-TS%27%29&limit=50000&properties=monitoring_location_number,monitoring_location_name,time_zone_abbreviation,uses_daylight_savings",
+ "body": {
+  "type": "FeatureCollection",
+  "features": [
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_number": "08161400",
+     "monitoring_location_name": "LCRA Colorado Rv nr Altair, TX",
+     "time_zone_abbreviation": "CST",
+     "uses_daylight_savings": "Y"
+    },
+    "id": "TX071-08161400",
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      -96.41722222222222,
+      29.58
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_number": "08155300",
+     "monitoring_location_name": "Barton Ck at Loop 360, Austin, TX",
+     "time_zone_abbreviation": "CST",
+     "uses_daylight_savings": "Y"
+    },
+    "id": "USGS-08155300",
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      -97.8022283067307,
+      30.2446530595218
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_number": "08158922",
+     "monitoring_location_name": "Williamson Ck at Brush Cntry Blvd, Oak Hill, TX",
+     "time_zone_abbreviation": "CST",
+     "uses_daylight_savings": "Y"
+    },
+    "id": "USGS-08158922",
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      -97.8414187690208,
+      30.226321527050615
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_number": "08159000",
+     "monitoring_location_name": "Onion Ck at US Hwy 183, Austin, TX",
+     "time_zone_abbreviation": "CST",
+     "uses_daylight_savings": "Y"
+    },
+    "id": "USGS-08159000",
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      -97.6886137799386,
+      30.1779898690821
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_number": "08076997",
+     "monitoring_location_name": "TCEQQW Clear Ck at Mykawa St nr Pearland, TX",
+     "time_zone_abbreviation": "CST",
+     "uses_daylight_savings": "Y"
+    },
+    "id": "TX003-08076997",
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      -95.2974365846937,
+      29.5968991181293
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_number": "08076997",
+     "monitoring_location_name": "Clear Ck at Mykawa St nr Pearland, TX",
+     "time_zone_abbreviation": "CST",
+     "uses_daylight_savings": "Y"
+    },
+    "id": "USGS-08076997",
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      -95.2974365846937,
+      29.5968991181293
+     ]
+    }
+   }
+  ],
+  "numberReturned": 3224,
+  "links": [],
+  "timeStamp": "2026-12-29T05:20:37.765889Z"
+ }
+}

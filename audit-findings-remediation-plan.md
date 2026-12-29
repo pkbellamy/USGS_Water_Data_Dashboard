@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-28
 - **Code reviewed:** `src/` as of `827ea73` on `review-full-audit` (unchanged since `3e6f10c`)
-- **Status:** batches 1 and 2 are done on the local branches `fix-batch-1-wrong-data` and `fix-batch-2` (not merged or deployed). Batches 3 and 4 have not started.
+- **Status:** batches 1 and 2 are done on the local branches `fix-batch-1-wrong-data` and `fix-batch-2` (not merged or deployed). Batch 3 is in progress on `fix-batch-3`. Batch 4 has not started.
 
 This document merges three reports into one deduplicated list, ordered by risk to users:
 
@@ -240,7 +240,7 @@ Each batch gets its own commits. Each behavior fix gets a test that fails before
 |---|---|---|
 | 1. Wrong data (**done**) | 2, 3, 4, 5, 6, 7, 21 | First |
 | 2. Blocked tasks (**done**) | 8, 9, 10, 11, 12, 13, 17, 18, 25 | Before January 11 |
-| 3. USGS migration | 1, 14, 15, 16, 27, 44 | **Live before January 25** |
+| 3. USGS migration (**written, not live**) | 1, 14, 15, 16, 27, 44 | **Live before January 25** |
 | 4. Safeguards | 20, 28, 29, 30, 38, 39 | Watchlist export before any change of web address |
 | Backlog | 19, 22, 23, 24, 26, 31–37, 40–43 | After the migration |
 
@@ -283,6 +283,38 @@ Mostly small fixes in `main.js`, `chart.js`, `controls.js` and `series.js` that 
 
 ### Batch 3: USGS migration
 
+**Status:** written and tested on `fix-batch-3` on 2026-12-29; **not merged or live**. The map (Delaware, with and without its daily file), a chart, the sensor buttons and the CSV were checked in Chrome. Not checked: comparison charts with real data, other states in the browser, and the scheduled workflow, which can only run from `main`.
+
+**Before it goes live:**
+1. Decide whether the limit without a key is acceptable (next paragraph).
+2. Make sure the `USGS_API_KEY` secret holds the key. It was saved on 2026-12-29, but possibly empty.
+3. After merging, run `gh workflow run deploy.yml` and look for warnings about states that were not updated.
+
+**The limit without a key is unreliable.** The published limit is 1,000 requests an hour, but on 2026-12-28 USGS refused requests after roughly 125 in an hour, and later after only a few. The address of the API leads to several servers that seem to count separately: within seconds, some refused (`x-ratelimit-remaining: 0`, `retry-after` from 18 to 2,341 seconds) while others answered. The cause is not known. This meets the plan's condition for reconsidering a proxy (see [Rate limits and API key](#rate-limits-and-api-key)); the draft email to USGS asks about it. After a 429 the app sends nothing for 5 minutes, although another server might have answered. Browsers cannot read `retry-after`.
+
+**Requests measured in Chrome:** Delaware map, 5 without the daily file and 1 with it. One chart, 4.
+
+**Written:**
+- `src/api/waterdata.js` (paged requests, one base address in `USGS_API_BASE`), `series.js` (sensors), `percentiles.js` (the one shared parser, item 27), `conditions.js` (map; replaces `src/ui/browseMapConditions.js`), `dailyFile.js`, `cache.js` (Cache Storage), `usgs.js`, `src/utils/timezone.js`.
+- `scripts/build-daily-files.js` and a daily schedule in `deploy.yml`. Each state's file holds percentiles for yesterday to 7 days ahead, and also the gage list and sensor order, to save requests. A deployment first copies the live files, so a failed state keeps its last good one. Run locally for Delaware (3 seconds) and Puerto Rico.
+- The map makes one readings request per state, plus one for gages with several sensors if there is no daily file. Without the file, percentiles are fetched only for gages in view.
+- Item 14: buttons switch sensors, and each sensor gets its own percentiles. Item 15: times are in the gage's zone, and the CSV column is now `datetime_utc`. Item 16: failures have their own status and are retried on the next pan or zoom; reverse flow is labelled.
+- The additional parameters panel (item 42) is deleted, because its input no longer exists. The choices for items 15 and 42 follow the recommendations under "Decisions needed"; the owner has not confirmed them.
+
+**Differs from the plan below:** the map uses `continuous` with `state_code`, not `latest-continuous`, because the trend needs two readings.
+
+**Findings about the new API:**
+- Item 44 is real, but the cause is not sensors: about half of 300 sampled gages also have percentiles of the daily minimum and maximum, in no fixed order. Only those with `parent_statistic_id` `00003` (mean) may be used.
+- Sensor names are available (`web_description`), and a daily mean names its sensor (`parent_time_series_id`).
+- A comma-separated `site_type_code` silently returns nothing; use a CQL `IN` filter. Statistics need `normal_type=DOY`, and a date range across the new year returns nothing. `continuous` allows 1,100 days per request.
+- `state_code` is not unique: Saskatchewan is also 10, so gage lists ask for `country_code=US`.
+- On the day clocks change, the old service returns the hour before the one asked for. The new one does not.
+- On the evening of 2026-12-28, readings, percentiles and records of Delaware's gages matched the old service, apart from rounding and small updates.
+
+**Compared with the old service:** at the 10 sites with data, every reading of the main sensor matched. At 5 sites, percentiles were mostly within rounding. At 14211400, 217 days include one more year of data; its largest difference (91%, P75 on 05-17) was not traced individually.
+
+**Plan as first written:**
+
 1. **Follow the rate limit decision** in [Rate limits and API key](#rate-limits-and-api-key).
 2. **Move all requests and parsing into `src/api/`**, with no change in behavior. This also fixes item 27. Keep the API base address in one setting, so a proxy could be added later.
 3. **Record sample responses** from both services and write tests against them.
@@ -309,7 +341,7 @@ Mostly small fixes in `main.js`, `chart.js`, `controls.js` and `series.js` that 
 
 ### Rate limits and API key
 
-**Decision (2026-12-28):** visitors' browsers call USGS directly without a key. A daily GitHub Actions job uses a private key to prepare the percentiles, the heaviest requests. There is no proxy for now. Nothing has been built yet.
+**Decision (2026-12-28):** visitors' browsers call USGS directly without a key. A daily GitHub Actions job uses a private key to prepare the percentiles, the heaviest requests. There is no proxy for now. All of it is built (see the batch 3 status).
 
 **Why:** without a key, USGS counts requests per IP address, so each visitor has their own allowance. With a key, it counts per key, so a key behind a proxy would share 1,000 requests an hour among all visitors.
 
@@ -351,7 +383,7 @@ GitHub limits: scheduled workflows run only from the default branch, can run lat
 - Estimated load: a Texas map view needs about 25 requests now and 2 or 3 with the daily file.
 
 **Needed from the repository owner:**
-- [ ] Get a free key at <https://api.waterdata.usgs.gov/signup/> and save it as a repository secret (suggested name: `USGS_API_KEY`). Do not paste it into a chat or commit it.
+- [ ] (Secret saved 2026-12-29, but possibly empty) Get a free key at <https://api.waterdata.usgs.gov/signup/> and save it as a repository secret (suggested name: `USGS_API_KEY`). Do not paste it into a chat or commit it.
 - [ ] Send the email in `usgs-rate-limit-email.txt` (local file, not in git). The work does not need to wait for the reply.
 
 ### Batch 4: safeguards

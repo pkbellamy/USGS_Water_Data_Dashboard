@@ -12,7 +12,7 @@ function series(values, parameterCode = '00060', extra = {}) {
         data: values.map((v, i) => ({
             date: new Date(T0 + i * HOUR), value: v, qualifiers: v === null ? ['P', 'Ice'] : ['P'],
         })),
-        parameterCode, siteName: 'Site', siteCode: '1', tzLabel: '', color: '#4682b4', ...extra,
+        parameterCode, siteName: 'Site', siteCode: '1', color: '#4682b4', ...extra,
     };
 }
 
@@ -126,5 +126,40 @@ describe('comparison axes', () => {
         ], null);
         expect(axisText()).toContain('ft');
         expect(axisText()).not.toContain('Gage Height (ft)');
+    });
+});
+
+describe('times', () => {
+    // 2024-06-10 23:30 at a gage in Alaska. Tests run in other time zones, where it is already the 11th.
+    const alaska = { iana: 'America/Anchorage', label: null };
+    const start  = Date.parse('2024-06-11T07:30:00Z');
+    const late   = (values, extra) => ({ ...series(values, '00060', { zone: alaska, ...extra }),
+        data: values.map((value, i) => ({ date: new Date(start + i * HOUR), value, qualifiers: ['P'] })) });
+    const title  = () => [...document.querySelectorAll('#chart svg > g > text')].map(t => t.textContent);
+
+    it('are shown on the clock of the gage, with its zone', () => {
+        renderChart([late([1, 2, 3])], null);
+        expect(hoverAt(0).textContent).toContain('Jun 10, 2024 11:30 PM AKDT');
+        expect(title()).toContain('Date (AKDT)');
+    });
+
+    it('put ticks at midnight at the gage', () => {
+        renderChart([late(Array(24 * 6).fill(1))], null);
+        const tick = [...document.querySelectorAll('.axis-bottom .tick')].find(t => t.textContent === '06/11');
+        const x    = parseFloat(tick.getAttribute('transform').match(/\(([\d.]+)/)[1]);
+        expect(x).toBeCloseTo(0.5 / 143 * 600 + 0.5, 0);   // d3 centers ticks on half pixels
+        //   // half an hour after the first reading
+    });
+
+    it('rate a reading by the day at the gage', () => {
+        const only10th = new Map([['06-10', { P10: 1, P25: 2, P75: 4, P90: 5 }]]);
+        renderChart([late([3, 3, 3])], only10th);
+        expect(hoverAt(0).textContent).toContain('Near normal');
+        expect(hoverAt(600).textContent).not.toContain('Near normal');
+    });
+
+    it('of a comparison use the zone of its first series', () => {
+        renderChart([late([1, 2, 3]), late([1, 2, 3], { zone: { iana: 'UTC', label: 'UTC' } })], null);
+        expect(hoverAt(0).textContent).toContain('11:30 PM AKDT');
     });
 });

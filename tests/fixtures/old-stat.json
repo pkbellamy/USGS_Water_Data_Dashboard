@@ -1,0 +1,5 @@
+{
+ "recorded": "2026-12-29",
+ "url": "https://waterservices.usgs.gov/nwis/stat/?format=rdb&sites=03339000,08159000&parameterCd=00060&statReportType=daily&statTypeCd=all",
+ "body": "agency_cd\tsite_no\tparameter_cd\tts_id\tloc_web_ds\tmonth_nu\tday_nu\tbegin_yr\tend_yr\tcount_nu\tmax_va_yr\tmax_va\tmin_va_yr\tmin_va\tmean_va\tp05_va\tp10_va\tp20_va\tp25_va\tp50_va\tp75_va\tp80_va\tp90_va\tp95_va\n5s\t15s\t5s\t10n\t15s\t3n\t3n\t6n\t6n\t8n\t5n\t12s\t5n\t12s\t12s\t12s\t12s\t12s\t12s\t12s\t12s\t12s\t12s\t12s\nUSGS\t03339000\t00060\t48113\t\t12\t28\t1915\t2026\t105\t2016\t23000\t1915\t19.0\t1290\t37\t53\t95\t134\t453\t1230\t1340\t2750\t5790\nUSGS\t08159000\t00060\t136239\t\t12\t28\t1925\t2026\t56\t1992\t750\t1989\t0.00\t75\t0\t0.51\t1.8\t2.4\t8.3\t32\t63\t297\t589"
+}

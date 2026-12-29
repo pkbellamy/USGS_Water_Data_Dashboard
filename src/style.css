@@ -134,7 +134,6 @@ html, body {
 /* Pin fixed-height panels; chart-container grows to fill remaining space */
 #siteInfo       { flex-shrink: 0; }
 #statsPanel     { flex-shrink: 0; }
-#additionalParams { flex-shrink: 0; max-height: 130px; overflow-y: auto; }
 #multipleSeriesNotice { flex-shrink: 0; }
 #qualifierNotice      { flex-shrink: 0; }
 
@@ -823,58 +822,6 @@ html, body {
     flex-shrink: 0;
 }
 
-/* ─── Additional parameters ───────────────────────────────────────────────────── */
-.additional-params {
-    padding: 16px 20px;
-    background: #f8f9f5;
-    border-radius: 2px;
-    border: 1px solid #e8dcc0;
-}
-
-.additional-params h3 {
-    font-family: 'Courier Prime', monospace;
-    color: #2d5016;
-    margin-bottom: 12px;
-    font-size: 0.9em;
-    text-transform: uppercase;
-    letter-spacing: 1.5px;
-}
-
-.param-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-    gap: 10px;
-}
-
-.param-item {
-    padding: 10px;
-    background: white;
-    border-radius: 2px;
-    font-size: 0.82em;
-    cursor: help;
-    border: 1.5px solid transparent;
-    transition: all 0.2s;
-}
-
-.param-item:hover {
-    border-color: #4682b4;
-    background: #f0f8ff;
-    transform: translateY(-2px);
-    box-shadow: 0 3px 8px rgba(70, 130, 180, 0.15);
-}
-
-.param-name {
-    font-weight: 700;
-    color: #2d5016;
-    margin-bottom: 3px;
-}
-
-.param-value {
-    color: #4682b4;
-    font-weight: 600;
-    font-family: 'Courier Prime', monospace;
-}
-
 /* ─── D3 chart styles ─────────────────────────────────────────────────────────── */
 .axis path, .axis line {
     stroke: #999;
@@ -956,7 +903,6 @@ html, body {
     .legend { flex-direction: column; gap: 10px; }
     .zoom-controls { flex-wrap: wrap; }
     #main-panel { overflow-y: auto; }
-    #additionalParams { max-height: none; overflow-y: visible; }
 }
 
 @media (max-width: 480px) {

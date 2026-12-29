@@ -1,34 +1,23 @@
 // Popup HTML builders and geocoding search for the USGS browse map.
 
 import { escapeHtml, formatRelativeTime } from '../utils/format.js';
-import { getParamLabel } from '../constants.js';
+import { toClock, zoneLabel } from '../utils/timezone.js';
+import { getParamLabel, getParamUnit } from '../constants.js';
 import { CONDITION_DISPLAY } from '../utils/stats.js';
 
 // Labels for special conditions not covered by CONDITION_DISPLAY
 const CONDITION_LABELS = {
-    'not-flowing': 'Not flowing',
-    'not-ranked':  'Not ranked',
-    'no-data':     'Recent data unavailable',
+    'not-flowing':   'Not flowing',
+    'not-ranked':    'Not ranked',
+    'no-data':       'Recent data unavailable',
+    'load-failed':   'Could not load current data. Move the map to try again.',
+    'rating':        'Comparing with past years…',
+    'rating-failed': 'Could not compare with past years. Move the map to try again.',
 };
 
-/**
- * Format an ISO 8601 datetime string (as returned by USGS IV API) to
- * "HH:MM TZ" for display in the popup.
- * e.g. "2026-03-26T21:45:00.000-04:00"  →  "21:45 EDT"
- */
-function _formatPopupTime(isoStr) {
-    const timePart   = isoStr.match(/T(\d{2}):(\d{2})/);
-    const offsetPart = isoStr.match(/([+-]\d{2}:\d{2})$/);
-    if (!timePart) return isoStr;
-
-    const TZ_MAP = {
-        '-04:00': 'EDT', '-05:00': 'EST',
-        '-06:00': 'CST', '-07:00': 'MST',
-        '-08:00': 'PST', '-09:00': 'AKST', '-10:00': 'HST',
-        '+00:00': 'UTC',
-    };
-    const tz = offsetPart ? (TZ_MAP[offsetPart[1]] ?? offsetPart[1]) : '';
-    return `${timePart[1]}:${timePart[2]}${tz ? ' ' + tz : ''}`;
+/** Time of a reading on the gage's own clock, e.g. "21:45 EDT". */
+function _formatPopupTime(date, zone) {
+    return `${toClock(date, zone).toISOString().slice(11, 16)} ${zoneLabel(date, zone)}`;
 }
 
 /** Build the popup HTML for a site with no condition data yet (loading state). */
@@ -45,21 +34,24 @@ export function buildLoadingPopup(site) {
 
 /** Build the popup HTML for a site with condition data from _siteIndex. */
 export function buildConditionsPopup(siteCode, entry) {
-    const condLabel  = CONDITION_DISPLAY[entry.condition]?.tooltip ?? CONDITION_LABELS[entry.condition] ?? 'Data unavailable';
+    const unit       = getParamUnit(entry.paramCode);
+    const condLabel  = entry.condition === 'not-flowing' && entry.value < 0
+        ? 'Flowing in reverse'   // tides or backwater
+        : CONDITION_DISPLAY[entry.condition]?.tooltip ?? CONDITION_LABELS[entry.condition] ?? 'Data unavailable';
     const trendLabel = { rising: 'Rising', steady: 'Remaining steady', falling: 'Falling' }[entry.trend];
 
     let bodyHtml;
-    if (entry.condition === 'no-data') {
-        bodyHtml = `<div class="bm-popup-no-data">Recent data unavailable</div>`;
+    if (entry.condition === 'no-data' || entry.condition === 'load-failed') {
+        bodyHtml = `<div class="bm-popup-no-data">${escapeHtml(condLabel)}</div>`;
     } else {
         const valueStr = entry.value != null
-            ? `${entry.value % 1 === 0 ? entry.value : entry.value.toFixed(2)} ${escapeHtml(entry.unit ?? '')}`
+            ? `${entry.value % 1 === 0 ? entry.value : entry.value.toFixed(2)} ${unit}`
             : '—';
-        const timeStr  = entry.dateTime ? ` @ ${_formatPopupTime(entry.dateTime)}` : '';
-        const relTime  = entry.dateTime ? formatRelativeTime(new Date(entry.dateTime)) : '';
+        const timeStr  = entry.date ? ` @ ${_formatPopupTime(entry.date, entry.zone)}` : '';
+        const relTime  = entry.date ? formatRelativeTime(entry.date) : '';
         const paramLabel = getParamLabel(entry.paramCode);
         bodyHtml =
-            `<div class="bm-popup-param">${escapeHtml(paramLabel)}, ${escapeHtml(entry.unit ?? '')}</div>` +
+            `<div class="bm-popup-param">${escapeHtml(paramLabel)}, ${escapeHtml(unit)}</div>` +
             `<div class="bm-popup-value-line">${escapeHtml(valueStr)}${escapeHtml(timeStr)}</div>` +
             (relTime  ? `<div class="bm-popup-time">${escapeHtml(relTime)}</div>` : '') +
             `<div class="bm-popup-condition">${escapeHtml(condLabel)}</div>` +

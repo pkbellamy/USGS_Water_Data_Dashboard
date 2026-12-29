@@ -2,15 +2,16 @@ import { loadSettings, saveSettings } from './api/storage.js';
 import { loadWatchlistData, addEntryToActiveList, removeEntry, isInActiveList } from './api/watchlist.js';
 import { fetchSiteTimeSeries, fetchPercentileStats } from './api/usgs.js';
 import { RequestError } from './api/request.js';
-import { parseSeriesFromResponse } from './utils/parse.js';
+import { toChartSeries, usableSeries } from './utils/parse.js';
 import { validReadings } from './utils/stats.js';
 import { SERIES_COLORS, MAX_SERIES, MAX_CHART_UNITS, getParamName, getParamUnit } from './constants.js';
 import { escapeHtml } from './utils/format.js';
+import { toDay, zoneLabel } from './utils/timezone.js';
 
 import { renderChart, updateChartOverlays, clearChartState, resetZoom, zoomIn, zoomOut } from './ui/chart.js';
 import {
     showError, showErrorHtml, displayStatistics, displaySiteInfo,
-    displayQualifierNotice, displayAdditionalParameters, initSiteInfoEvents,
+    displayQualifierNotice, initSiteInfoEvents,
 } from './ui/stats.js';
 import { openBrowseMap, closeBrowseMap, zoomBrowseMapToState, clearSavedMapState } from './ui/browseMap.js';
 import {
@@ -40,7 +41,7 @@ let currentData           = null;  // Array of series | null
 let currentPercentileData = null;  // null | false | 'error' | Map<"MM-DD", {P10..P90}>
 let fetchController       = null;  // AbortController for the load in flight; null when idle
 let _loadId               = 0;     // number of the latest load; results from older loads are ignored
-let _multiMethodData      = null;  // { apiData, parameterCode, color, methods[] } when multiple measurement methods exist
+let _multiMethodData      = null;  // { response, methods: { index, label }[], activeIndex } when the site has several sensors
 let _fetchRequestId       = 0;     // number of the latest fetchData call; older calls still waiting on detection give up
 let _currentSiteLoc       = null;  // { lat, lon } of the most recently loaded gage, for map centering
 
@@ -59,8 +60,8 @@ function _syncBackToMapBar() {
 function buildExportFilename(ext) {
     const s0    = currentData[0];
     const data  = validReadings(s0.data);
-    const start = data[0].date.toISOString().slice(0, 10);
-    const end   = data[data.length - 1].date.toISOString().slice(0, 10);
+    const start = toDay(data[0].date, s0.zone);
+    const end   = toDay(data[data.length - 1].date, s0.zone);
     const sfx   = currentData.length > 1 ? '_comparison' : '';
     return `usgs_${s0.siteCode}_${s0.parameterCode}_${start}_${end}${sfx}.${ext}`;
 }
@@ -83,7 +84,7 @@ function triggerDownload(content, filename, mimeType) {
 function exportCSV() {
     if (!currentData) return;
     const isMulti = currentData.length > 1;
-    const rows = ['series,site_number,site_name,parameter_code,parameter_name,datetime,value,unit,qualifiers'];
+    const rows = ['series,site_number,site_name,parameter_code,parameter_name,datetime_utc,value,unit,qualifiers'];
     currentData.forEach(s => {
         const seriesLabel = isMulti
             ? `"${(s.siteName + ' — ' + getParamName(s.parameterCode)).replace(/"/g, '""')}"`
@@ -103,7 +104,7 @@ function exportJSON() {
     const toSeries = s => ({
         site:      { number: s.siteCode, name: s.siteName },
         parameter: { code: s.parameterCode, name: getParamName(s.parameterCode), unit: getParamUnit(s.parameterCode) },
-        timezone:  s.tzLabel || null,
+        timezone:  [...new Set(validReadings(s.data).map(d => zoneLabel(d.date, s.zone)))].join('/'),
         records:   validReadings(s.data).map(toRecord),
     });
     const payload = currentData.length > 1 ? currentData.map(toSeries) : toSeries(currentData[0]);
@@ -132,7 +133,7 @@ function _renderMethodNotice() {
         return `<button type="button" class="method-btn${active}" data-method-index="${m.index}">${escapeHtml(m.label)}</button>`;
     }).join(' ');
     noticeEl.className = 'info-notice';
-    noticeEl.innerHTML = `<strong>Multiple measurement methods available</strong><br>${btns}`;
+    noticeEl.innerHTML = `<strong>This site has several sensors for this parameter</strong><br>${btns}`;
     noticeEl.style.display = 'block';
 
     noticeEl.querySelectorAll('.method-btn').forEach(btn => {
@@ -140,20 +141,36 @@ function _renderMethodNotice() {
             const idx = parseInt(btn.dataset.methodIndex, 10);
             if (idx === _multiMethodData.activeIndex) return;
             _multiMethodData.activeIndex = idx;
-            const { apiData, parameterCode, color } = _multiMethodData;
-            try {
-                const parsed = parseSeriesFromResponse(apiData, parameterCode, color, idx);
-                currentData[0] = parsed;
-                renderChart(currentData, currentPercentileData, _chartOpts());
-                if (document.getElementById('showStats').checked) {
-                    displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
-                }
-            } catch (e) {
-                showError(`Could not switch method: ${e.message}`);
-            }
+            // Each sensor has its own history, so the previous one's percentiles do not apply
+            currentPercentileData = null;
+            currentData = [toChartSeries(_multiMethodData.response, SERIES_COLORS[0], idx)];
+            renderChart(currentData, currentPercentileData, _chartOpts());
+            _showStatistics();
+            displayQualifierNotice(currentData[0].data);
             _renderMethodNotice();
+            _loadPercentiles();
         });
     });
+}
+
+// ── Statistics of the series on the chart ─────────────────────────────────────
+
+/** Show the statistics panel for a single series, if the user wants it. */
+function _showStatistics() {
+    if (!document.getElementById('showStats').checked) return;
+    const { data, parameterCode, zone } = currentData[0];
+    displayStatistics(data, parameterCode, currentPercentileData, zone);
+}
+
+/** Fetch percentiles for the single series on the chart and add them once they arrive. */
+async function _loadPercentiles() {
+    const series = currentData[0];
+    const stats  = await fetchPercentileStats(series.siteCode, series.parameterCode, series.sensorId);
+    if (currentData?.[0] !== series) return;  // another gage or sensor has replaced it
+    currentPercentileData = stats ?? false;
+    _showStatistics();
+    // Incremental update: pass pctData so the chart gets the bands without a full rebuild
+    updateChartOverlays({ ..._chartOpts(), pctData: currentPercentileData });
 }
 
 // ── Main data fetch orchestrator ──────────────────────────────────────────────
@@ -216,8 +233,8 @@ function _parseFetchResults(settled, allRequests) {
             continue;
         }
 
-        const data = result.value;
-        if (!data.value?.timeSeries?.length) {
+        const response = result.value;
+        if (response.series.length === 0) {
             if (isPrimary) {
                 showErrorHtml(
                     `No data available for site ${escapeHtml(sn)} with parameter ${getParamName(pc)}.<br><br>` +
@@ -230,7 +247,7 @@ function _parseFetchResults(settled, allRequests) {
         }
 
         try {
-            loaded.push({ idx, parsed: parseSeriesFromResponse(data, pc, SERIES_COLORS[colorIdx]), apiData: data });
+            loaded.push({ idx, parsed: toChartSeries(response, SERIES_COLORS[colorIdx]), response });
         } catch (e) {
             if (isPrimary) {
                 showError(e.message);
@@ -278,48 +295,31 @@ function _renderLoadedData(parsedSeries, failedSeries, allRequests) {
     // Multiple-method notice (single-series only, no other failures shown)
     _multiMethodData = null;
     if (!isMulti && failedSeries.length === 0) {
-        const primaryApi        = parsedSeries[0].apiData;
-        const allMatchingSeries = primaryApi.value.timeSeries.filter(
-            ts => ts.variable.variableCode[0].value === parameterCode
-        );
-        if (allMatchingSeries.length > 1) {
-            const methods = allMatchingSeries.map((ts, j) => {
-                const method = ts.values[0]?.method?.[0]?.methodDescription?.trim();
-                return { label: method || ts.variable.variableName, index: j };
-            });
-            _multiMethodData = { apiData: primaryApi, parameterCode, color: SERIES_COLORS[0], methods, activeIndex: 0 };
+        const { response } = parsedSeries[0];
+        const methods      = usableSeries(response);
+        if (methods.length > 1) {
+            _multiMethodData = { response, methods, activeIndex: 0 };
             _renderMethodNotice();
         }
     }
 
     // Site info (first loaded series)
-    const primaryTs = parsedSeries[0].apiData.value.timeSeries.find(
-        ts => ts.variable.variableCode[0].value === parameterCode
-    );
-    if (primaryTs) {
-        displaySiteInfo(primaryTs.sourceInfo);
-        const geo = primaryTs.sourceInfo.geoLocation?.geogLocation;
-        if (geo?.latitude && geo?.longitude) {
-            _currentSiteLoc = { lat: geo.latitude, lon: geo.longitude };
-            _syncBackToMapBar();
-        }
+    const { site } = parsedSeries[0].response;
+    displaySiteInfo(site);
+    if (site.lat && site.lon) {
+        _currentSiteLoc = { lat: site.lat, lon: site.lon };
+        _syncBackToMapBar();
     }
 
     displayQualifierNotice(currentData[0].data);
 
-    if (!isMulti && document.getElementById('showStats').checked) {
-        displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
-    } else if (isMulti) {
+    if (!isMulti) {
+        _showStatistics();
+    } else {
         document.getElementById('statsPanel').style.display = 'none';
     }
 
     renderChart(currentData, currentPercentileData, _chartOpts());
-
-    if (!isMulti) {
-        displayAdditionalParameters(parsedSeries[0].apiData, parameterCode);
-    } else {
-        document.getElementById('additionalParams').style.display = 'none';
-    }
 
     document.getElementById('chartTitle').textContent = isMulti
         ? 'Comparison'
@@ -387,7 +387,7 @@ async function fetchData() {
     const fetchBtn = document.getElementById('fetchData');
     fetchBtn.disabled = true;
 
-    _resetLoadingUI(['siteInfo', 'statsPanel', 'legend', 'additionalParams',
+    _resetLoadingUI(['siteInfo', 'statsPanel', 'legend',
                      'zoomControls', 'multipleSeriesNotice', 'qualifierNotice']);
 
     try {
@@ -407,24 +407,8 @@ async function fetchData() {
 
         const { parsedSeries, failedSeries } = parseResult;
         _renderLoadedData(parsedSeries, failedSeries, allRequests);
-        const isMulti = currentData.length > 1;
-
-        // A2: Fetch percentile stats asynchronously (single-series only)
-        if (!isMulti) {
-            const siteCode  = currentData[0].siteCode;
-            const paramCode = currentData[0].parameterCode;
-            fetchPercentileStats(siteCode, paramCode).then(stats => {
-                // These percentiles belong to this load's gage only
-                if (loadId !== _loadId) return;
-                currentPercentileData = stats ?? false;
-                if (document.getElementById('showStats').checked) {
-                    displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
-                }
-                // Use incremental update: pass pctData so _chartState gets the new
-                // percentile info and band data without a full SVG rebuild
-                updateChartOverlays({ ..._chartOpts(), pctData: currentPercentileData });
-            });
-        }
+        // Percentiles are not awaited, so a slow answer never holds up the chart
+        if (currentData.length === 1) _loadPercentiles();
 
     } catch (error) {
         showError(error instanceof RequestError ? error.message : `Could not show the data. ${error.message}`);
@@ -573,7 +557,7 @@ function initMainPanelEvents() {
         if (!currentData) return;
         const isMulti = currentData.length > 1;
         if (document.getElementById('showStats').checked && !isMulti) {
-            displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
+            _showStatistics();
         } else {
             document.getElementById('statsPanel').style.display = 'none';
         }

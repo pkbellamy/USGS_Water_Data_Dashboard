@@ -1,7 +1,8 @@
 import * as d3 from 'd3';
 import { QUALIFIER_CODES, getParamName, getParamUnit } from '../constants.js';
 import { buildPercentileBandData, validReadings, classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
-import { escapeHtml, toMonthDay } from '../utils/format.js';
+import { escapeHtml } from '../utils/format.js';
+import { toClock, fromClock, toMonthDay, zoneLabel } from '../utils/timezone.js';
 const MIN_CHART_ZOOM = 1;
 const MAX_CHART_ZOOM = 10;
 
@@ -17,7 +18,29 @@ let _currentX   = null;   // current (possibly zoomed) x scale
 let _tooltip    = null;   // persistent tooltip div — created once, reused across renders
 let _chartState = null;   // cached render context for incremental overlay updates
 
-const _fmtDate = d3.timeFormat('%b %d, %Y %I:%M %p'); // defined once; used in tooltip mousemove
+const _fmtClock = d3.utcFormat('%b %d, %Y %I:%M %p');
+const _fmtDay   = d3.utcFormat('%m/%d');
+
+/** A reading's time on the gage's clock, e.g. "Jul 04, 2026 02:15 PM CDT", as escaped HTML. */
+function _fmtDate(date, zone) {
+    return `${_fmtClock(toClock(date, zone))} ${escapeHtml(zoneLabel(date, zone))}`;
+}
+
+/**
+ * Bottom axis with ticks at round times on the gage's clock. d3's own time scale would
+ * place and label them in the viewer's time zone.
+ */
+function _xAxis(x, width, zone) {
+    const clock = d3.scaleUtc().domain(x.domain().map(d => toClock(d, zone)));
+    return d3.axisBottom(x)
+        .tickValues(clock.ticks(width > 600 ? 8 : 5).map(t => fromClock(t, zone)))
+        .tickFormat(d => _fmtDay(toClock(d, zone)));
+}
+
+/** Axis title naming the time zone in use, e.g. "Date (CST/CDT)". */
+function _dateAxisLabel(x, zone) {
+    return `Date (${[...new Set(x.domain().map(d => zoneLabel(d, zone)))].join('/')})`;
+}
 
 // ── Zoom controls ─────────────────────────────────────────────────────────────
 
@@ -126,7 +149,7 @@ function _drawSeries(dataG, seriesArray, x, yForSeries, height, isMulti) {
  * @returns {{ focusGroups: d3.Selection[] }}
  */
 function _buildTooltip(state) {
-    const { svg, dataG, seriesArray, y, yForSeries, width, height, needsDualY, isMulti } = state;
+    const { svg, dataG, seriesArray, y, yForSeries, width, height, needsDualY, isMulti, zone } = state;
     if (!_tooltip) _tooltip = d3.select('body').append('div').attr('class', 'tooltip');
     const tooltip = _tooltip.style('opacity', 0);
     const bisect  = d3.bisector(d => d.date).left;
@@ -166,7 +189,7 @@ function _buildTooltip(state) {
                 let pctText = '';
                 const { currentPercentileData } = state;
                 if (!missing && currentPercentileData && currentPercentileData !== 'error') {
-                    const pct = currentPercentileData.get(toMonthDay(d.date));
+                    const pct = currentPercentileData.get(toMonthDay(d.date, s.zone));
                     const key = classifyCondition(d.value, pct);
                     if (key) {
                         pctText = `<div class="tooltip-stat">${CONDITION_DISPLAY[key].tooltip}<br>Normal: ${pct.P25.toFixed(1)}–${pct.P75.toFixed(1)} ${getParamUnit(s.parameterCode)}</div>`;
@@ -175,7 +198,7 @@ function _buildTooltip(state) {
 
                 tooltip.style('opacity', 1)
                     .html(`
-                        <div class="tooltip-date">${_fmtDate(d.date)}${s.tzLabel ? ' ' + escapeHtml(s.tzLabel) : ''}</div>
+                        <div class="tooltip-date">${_fmtDate(d.date, s.zone)}</div>
                         <div class="tooltip-value">${missing ? 'No reading' : `${d.value.toFixed(2)} ${getParamUnit(s.parameterCode)}`}</div>
                         ${qualText ? `<div class="tooltip-qualifier">${qualText}</div>` : ''}
                         ${pctText}`)
@@ -206,7 +229,7 @@ function _buildTooltip(state) {
                 if (!headerDate) return;
 
                 tooltip.style('opacity', 1)
-                    .html(`<div class="tooltip-date">${_fmtDate(headerDate)}</div>${rows.join('')}`)
+                    .html(`<div class="tooltip-date">${_fmtDate(headerDate, zone)}</div>${rows.join('')}`)
                     .style('left', (pageX + 15) + 'px')
                     .style('top',  (pageY - 15) + 'px');
             }
@@ -224,7 +247,8 @@ function _buildTooltip(state) {
 /**
  * Render the D3 chart into #chart.
  * @param {Array<{data: Array<{date: Date, value: number|null}>, parameterCode: string,
- *               siteName: string, siteCode: string, tzLabel: string, color: string}>} seriesArray
+ *               siteName: string, siteCode: string, zone: object, color: string}>} seriesArray
+ *   Times are shown in the time zone of the first series.
  * @param {import('../api/usgs.js').PercentileData} currentPercentileData
  * @param {{ showBands?: boolean, showStats?: boolean }} [opts]
  *   showBands — render P10/P25/P75/P90 shaded bands (requires valid percentile data)
@@ -232,6 +256,7 @@ function _buildTooltip(state) {
  */
 export function renderChart(seriesArray, currentPercentileData, { showBands = false, showStats = false } = {}) {
     const isMulti = seriesArray.length > 1;
+    const { zone } = seriesArray[0];
 
     const container = document.getElementById('chart');
     container.innerHTML = '';
@@ -290,7 +315,7 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
     let pctHasGaps  = false;
     if (!isMulti && currentPercentileData && currentPercentileData !== 'error' && currentPercentileData !== false) {
         const [xStart, xEnd] = x.domain(); // x domain = [new Date(minT), new Date(maxT)]
-        ({ data: pctBandData, hasGaps: pctHasGaps } = buildPercentileBandData(xStart, xEnd, currentPercentileData));
+        ({ data: pctBandData, hasGaps: pctHasGaps } = buildPercentileBandData(xStart, xEnd, currentPercentileData, zone));
     }
 
     // ── Area gradient (single-series) ─────────────────────────────────────────
@@ -364,9 +389,7 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
     // ── X axis ───────────────────────────────────────────────────────────────
     svg.append('g').attr('class', 'axis axis-bottom')
         .attr('transform', `translate(0,${height})`)
-        .call(d3.axisBottom(x)
-            .ticks(width > 600 ? 8 : 5)
-            .tickFormat(d3.timeFormat('%m/%d')));
+        .call(_xAxis(x, width, zone));
 
     // ── Left Y axis ───────────────────────────────────────────────────────────
     svg.append('g').attr('class', 'axis axis-left').call(d3.axisLeft(y));
@@ -411,13 +434,13 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
         .style('font-family', 'Courier Prime, monospace')
         .style('font-size', '12px')
         .style('fill', '#666')
-        .text('Date');
+        .text(_dateAxisLabel(x, zone));
 
     // ── Cache context for overlay updates, tooltip and zoom ───────────────────
     _chartState = {
         seriesArray, currentPercentileData, x, y, yRight, yForSeries,
         svg, dataG, bandG, pctBandData, pctHasGaps,
-        width, height, margin, isMulti, needsDualY,
+        width, height, margin, isMulti, needsDualY, zone,
     };
     const state = _chartState;
 
@@ -460,7 +483,7 @@ export function updateChartOverlays({ showBands = false, showStats = false, pctD
         _chartState.currentPercentileData = pctData;
         if (!_chartState.isMulti && pctData && pctData !== 'error' && pctData !== false) {
             const [xStart, xEnd] = _chartState.x.domain();
-            const { data, hasGaps } = buildPercentileBandData(xStart, xEnd, pctData);
+            const { data, hasGaps } = buildPercentileBandData(xStart, xEnd, pctData, _chartState.zone);
             _chartState.pctBandData = data;
             _chartState.pctHasGaps = hasGaps;
         } else {
@@ -572,14 +595,12 @@ function _updateLegend(mean, min, max, paramCode, currentPercentileData, showBan
  */
 function _zoomed(event, state) {
     if (state !== _chartState) return;
-    const { x, y, yForSeries, seriesArray, svg, bandG, pctBandData, width, height, isMulti } = state;
+    const { x, y, yForSeries, seriesArray, svg, bandG, pctBandData, width, height, isMulti, zone } = state;
     const newX = event.transform.rescaleX(x);
     _currentX  = newX;
 
     svg.select('.axis-bottom')
-        .call(d3.axisBottom(newX)
-            .ticks(width > 600 ? 8 : 5)
-            .tickFormat(d3.timeFormat('%m/%d')));
+        .call(_xAxis(newX, width, zone));
 
     if (!isMulti) {
         svg.select('.line-main').attr('d', _lineGen(newX, y)(seriesArray[0].data));

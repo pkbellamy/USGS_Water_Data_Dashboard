@@ -1,3 +1,4 @@
 node_modules/
 dist/
+public/daily/
 .DS_Store

@@ -5,7 +5,11 @@ import { loadPage, deferred, flush, makeLocalStorage } from './helpers.js';
 
 const fetchSitesForState = vi.fn();
 vi.mock('../src/api/usgs.js', () => ({ fetchSitesForState: (...args) => fetchSitesForState(...args) }));
-vi.mock('../src/ui/browseMapConditions.js', () => ({ fetchStateConditions: async () => new Map() }));
+const fetchStateConditions = vi.fn(), rateGages = vi.fn();
+vi.mock('../src/api/conditions.js', () => ({
+    fetchStateConditions: (...args) => fetchStateConditions(...args),
+    rateGages: (...args) => rateGages(...args),
+}));
 let leaflet;
 vi.mock('../src/ui/map.js', () => ({ loadLeaflet: () => leaflet }));
 
@@ -56,7 +60,9 @@ beforeEach(async () => {
     window.L = fakeLeaflet();
     leaflet  = Promise.resolve();
     fetchSitesForState.mockReset();
-    fetchSitesForState.mockImplementation(async code => [{ code: `${code}1`, name: code, lat: 30, lon: -90 }]);
+    fetchSitesForState.mockImplementation(async code => [{ id: `USGS-${code}1`, code: `${code}1`, name: code, lat: 30, lon: -90 }]);
+    fetchStateConditions.mockReset().mockResolvedValue(new Map());
+    rateGages.mockReset();
     vi.resetModules();
     browseMap = await import('../src/ui/browseMap.js');
 });
@@ -82,5 +88,68 @@ describe('zoomBrowseMapToState', () => {
         await opened;
         await flush();
         expect(status()).toContain('Showing 1 gages in Texas');
+    });
+});
+
+describe('when requests fail', () => {
+    const settle = async () => { await flush(); await flush(); };
+    beforeEach(() => fetchSitesForState.mockImplementation(async code => {
+        if (code === 'FL') throw new Error('HTTP 500');
+        return [{ id: 'USGS-1', code: '1', name: code, lat: 30, lon: -90 }];
+    }));
+
+    it('keeps reporting a failed gage list after another state loads, until it succeeds', async () => {
+        await browseMap.openBrowseMap(vi.fn());
+        browseMap.zoomBrowseMapToState('FL');
+        await settle();
+        browseMap.zoomBrowseMapToState('TX');
+        await settle();
+        expect(status()).toContain("Couldn't load gages for FL");
+
+        fetchSitesForState.mockResolvedValue([{ id: 'USGS-2', code: '2', name: 'x', lat: 28, lon: -82 }]);
+        browseMap.zoomBrowseMapToState('FL');
+        await settle();
+        expect(status()).not.toContain("Couldn't load");
+    });
+
+    it('asks for conditions again on the next move, and only then', async () => {
+        fetchStateConditions.mockRejectedValueOnce(new Error('HTTP 500'));
+        await browseMap.openBrowseMap(vi.fn());
+        browseMap.zoomBrowseMapToState('TX');
+        await settle();
+        expect(status()).toContain("Couldn't load current conditions for TX");
+        expect(fetchStateConditions).toHaveBeenCalledTimes(1);
+
+        browseMap.zoomBrowseMapToState('TX');
+        await settle();
+        expect(status()).not.toContain("Couldn't load");
+        browseMap.zoomBrowseMapToState('TX');
+        await settle();
+        expect(fetchStateConditions).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('gages the daily file does not cover', () => {
+    const at = (code, lat) => ({ id: `USGS-${code}`, code, name: code, lat, lon: -99 });
+    const later = ms => new Promise(r => setTimeout(r, ms));
+    beforeEach(() => {
+        fetchSitesForState.mockResolvedValue([at('1', 30), at('2', 60)]);   // the second is outside Texas
+        fetchStateConditions.mockResolvedValue(new Map([['1', { condition: 'rating' }], ['2', { condition: 'rating' }]]));
+    });
+
+    it('are rated once they are in view, and again after a failure', async () => {
+        rateGages.mockRejectedValueOnce(new Error('HTTP 500')).mockResolvedValue(new Map([['1', 'normal']]));
+        await browseMap.openBrowseMap(vi.fn());
+        browseMap.zoomBrowseMapToState('TX');
+        await later(350);
+        expect(rateGages.mock.calls.map(([state, gages]) => [state, gages.map(g => g.code)])).toEqual([['TX', ['1']]]);
+        await later(350);
+        expect(rateGages).toHaveBeenCalledTimes(1);   // no retry until the map moves
+
+        browseMap.zoomBrowseMapToState('TX');
+        await later(350);
+        browseMap.zoomBrowseMapToState('TX');
+        await later(350);
+        expect(rateGages).toHaveBeenCalledTimes(2);
     });
 });

@@ -1,5 +1,6 @@
 import { STATE_NAMES, PARAMETERS, PARAM_ACTIVE_DAYS, getParamLabel, getParamUnit } from '../constants.js';
 import { escapeHtml } from '../utils/format.js';
+import { toDay } from '../utils/timezone.js';
 import { fetchAvailableParameters, fetchSitesForState } from '../api/usgs.js';
 import { addComparisonSeriesRow, refreshAddSeriesBtn } from './series.js';
 
@@ -36,20 +37,15 @@ export function populateStates() {
 
 // ── Date helpers ──────────────────────────────────────────────────────────────
 
-export function setDefaultDates() {
-    const end   = new Date();
-    const start = new Date();
-    start.setDate(start.getDate() - 7);
-    document.getElementById('endDate').valueAsDate   = end;
-    document.getElementById('startDate').valueAsDate = start;
-}
+export function setDefaultDates() { setPresetDates(7); }
 
 export function setPresetDates(days) {
     const end   = new Date();
     const start = new Date();
     start.setDate(start.getDate() - days);
-    document.getElementById('endDate').valueAsDate   = end;
-    document.getElementById('startDate').valueAsDate = start;
+    // Not valueAsDate, which takes the UTC day: that is tomorrow on a US evening
+    document.getElementById('endDate').value   = toDay(end);
+    document.getElementById('startDate').value = toDay(start);
 }
 
 // ── Site loading ──────────────────────────────────────────────────────────────
@@ -140,7 +136,7 @@ export function clearViewportSiteSelect() {
 // ── State-based site loading ──────────────────────────────────────────────────
 
 /**
- * Load gages for the selected state from the USGS Site Service.
+ * Load gages for the selected state.
  * Picking a state always wins over the "Visible in map" list.
  * @param {{ syncMap?: boolean }} [options] — syncMap: false when the map itself made the choice
  */
@@ -245,7 +241,7 @@ export async function whenDetectionSettled() {
 export function isDetecting() { return _detectPromise !== null; }
 
 /**
- * Query the USGS Site Service and populate the parameter dropdown with
+ * Look up the site's time series and populate the parameter dropdown with
  * the parameters available at the given site. If the lookup fails, common defaults are
  * offered instead, unless the site does not exist.
  * @param {string} siteNumber
@@ -279,7 +275,7 @@ async function _detect(siteNumber, preferredParam) {
     paramSelect.innerHTML = '<option value="">Detecting parameters…</option>';
 
     try {
-        const availableParams = await fetchAvailableParameters(siteNumber, signal);
+        const availableParams = await fetchAvailableParameters(siteNumber);
         if (signal.aborted) return;  // superseded while the response was being read
         _detectedSite = siteNumber;
 

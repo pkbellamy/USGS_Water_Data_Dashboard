@@ -10,13 +10,24 @@ This document covers all production deployment paths for the application. For lo
 |---|---|
 | **Live URL** | https://pkbellamy.github.io/USGS_Water_Data_Dashboard/ |
 | **Host** | GitHub Pages (Source: GitHub Actions) |
-| **Workflow** | `.github/workflows/deploy.yml` — on every push to `main`: `npm ci` → `npm test` → `npm run build` → publish `dist/` (a failing test blocks the deploy) |
+| **Workflow** | `.github/workflows/deploy.yml` — on every push to `main`, and once a day: `npm ci` → `npm test` → `npm run build` → daily map files → publish `dist/` (a failing test blocks the deploy) |
+| **Secret** | `USGS_API_KEY` — used only by the daily run, see [Daily map files](#daily-map-files) |
 | **Base path** | `vite.config.js` sets `base` to `/USGS_Water_Data_Dashboard/` (project sites are served from a subpath). Override with `VITE_BASE=/` when building for root hosting, e.g. a custom domain or Netlify/Cloudflare. |
 | **Status** | `gh run list --limit 5`, or the repo's **Actions** tab |
 
 Runtime-fetched static assets must use `import.meta.env.BASE_URL` rather than a leading `/` (see the `us-states.json` fetch in `src/ui/browseMap.js`), otherwise they 404 under the subpath.
 
 Note: GitHub Pages on a private repo requires a paid GitHub plan; this repo is public.
+
+### Daily map files
+
+The daily run asks USGS for each state's gages and percentiles and publishes them as `daily/<state>.json`. This keeps visitors within the USGS request limit. The files cover yesterday to a week ahead, so a few failed runs do no harm. If they are missing or out of date, the app asks USGS directly.
+
+Setup, once: get a [free key](https://api.waterdata.usgs.gov/signup/), then run `gh secret set USGS_API_KEY` and paste it when asked. Start the first run with `gh workflow run deploy.yml`. Without the secret, the site still deploys, but no new files are made.
+
+- Every deployment first copies the files that are live. A state that fails, or that suddenly has far fewer gages, keeps its last good file.
+- States that were not updated are listed as warnings on the workflow run. The run itself still succeeds.
+- GitHub turns off scheduled runs after 60 days without activity in the repository. Turn them on again in the **Actions** tab.
 
 ---
 
@@ -28,7 +39,7 @@ This is a **Vite-based static single-page application**. Deploying it requires a
 npm run build      # compiles src/ → dist/
 ```
 
-The `dist/` directory is the deployable artifact — a self-contained set of static files (HTML, JS, CSS, assets). There is no server-side code, no database, and no secrets. The app calls public USGS and OpenStreetMap APIs directly from the browser.
+The `dist/` directory is the deployable artifact — a self-contained set of static files (HTML, JS, CSS, assets). There is no server-side code and no database, and nothing secret is published. The app calls public USGS and OpenStreetMap APIs directly from the browser.
 
 **What gets deployed:** the contents of `dist/`, not the source files.
 
@@ -36,7 +47,7 @@ The `dist/` directory is the deployable artifact — a self-contained set of sta
 
 | Service | Purpose |
 |---------|---------|
-| `waterservices.usgs.gov` | Stream gage data (IV timeseries, site lists, percentile stats) |
+| `api.waterdata.usgs.gov` | Stream gage data (readings, site lists, percentiles) |
 | `cdn.jsdelivr.net` | Leaflet 1.9.4 + Leaflet.markercluster 1.5.3 (loaded lazily on first map open) |
 | `tile.openstreetmap.org` | Map tiles |
 | `nominatim.openstreetmap.org` | Location geocoding (map search box) |
@@ -541,7 +552,8 @@ Content-Security-Policy:
   script-src 'self' https://cdn.jsdelivr.net;
   style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net;
   font-src https://fonts.gstatic.com;
-  connect-src https://waterservices.usgs.gov
+  connect-src 'self'
+               https://api.waterdata.usgs.gov
                https://nominatim.openstreetmap.org;
   img-src 'self' data: https://tile.openstreetmap.org;
   frame-ancestors 'none';
@@ -557,7 +569,8 @@ Content-Security-Policy:
 | `style-src 'unsafe-inline'` | Leaflet injects inline styles; D3 sets inline style attributes on SVG elements |
 | `style-src fonts.googleapis.com cdn.jsdelivr.net` | Google Fonts stylesheet + Leaflet CSS |
 | `font-src fonts.gstatic.com` | Google Fonts font files |
-| `connect-src waterservices.usgs.gov` | All USGS API calls (IV data, site lists, percentile stats) |
+| `connect-src 'self'` | State outlines and daily map files |
+| `connect-src api.waterdata.usgs.gov` | All USGS API calls |
 | `connect-src nominatim.openstreetmap.org` | Map location search (geocoding) |
 | `img-src tile.openstreetmap.org` | Leaflet map tiles |
 | `frame-ancestors 'none'` | Prevents clickjacking |
@@ -646,7 +659,7 @@ Built-in upgrade path via Netlify Functions (AWS Lambda under the hood):
    ```javascript
    export const handler = async (event) => {
      const path = event.path.replace('/.netlify/functions/usgs-proxy', '');
-     const url = `https://waterservices.usgs.gov${path}?${event.rawQuery}`;
+     const url = `https://api.waterdata.usgs.gov${path}?${event.rawQuery}`;
      const resp = await fetch(url);
      const body = await resp.text();
      return {
@@ -656,7 +669,7 @@ Built-in upgrade path via Netlify Functions (AWS Lambda under the hood):
      };
    };
    ```
-2. Update `src/api/usgs.js` to call `/.netlify/functions/usgs-proxy/...` instead of `https://waterservices.usgs.gov/...`
+2. Build with `VITE_USGS_API_BASE` set to the full address of the function, e.g. `https://yoursite.netlify.app/.netlify/functions/usgs-proxy`
 3. No new infrastructure, no DNS changes, no platform migration
 
 ### From AWS S3 + CloudFront

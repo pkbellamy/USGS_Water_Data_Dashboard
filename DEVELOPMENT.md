@@ -142,7 +142,9 @@ Opens the app with a clean state without affecting your normal saved settings.
 npm test
 ```
 
-Runs the full Vitest test suite (266 tests across the files in `tests/`). Tests run in Node.js, with jsdom for the UI — no browser or server required.
+Runs the full Vitest test suite (over 300 tests across the files in `tests/`). Tests run in Node.js, with jsdom for the UI — no browser or server required.
+
+No test contacts USGS. Some use responses recorded in `tests/fixtures/`. To record one again, delete it and run `python3 -I tests/fixtures/record.py`.
 
 ### Watch mode (re-runs tests on file save)
 
@@ -206,6 +208,22 @@ Always do a final `npm run build && npm run preview` sanity check before deployi
 
 ---
 
+## USGS Requests and Daily Map Files
+
+USGS limits requests per hour for each internet connection, and has refused them after far fewer than the published 1,000. Reloading the map often can use up the allowance; the app then shows a 429 message and sends nothing for 5 minutes.
+
+The map works better with the files that the deployment workflow makes once a day. To make them for a few states:
+
+```bash
+node scripts/build-daily-files.js public/daily --states DE,RI
+```
+
+Set `USGS_API_KEY` in the environment to make more than a state or two. Get a [free key](https://api.waterdata.usgs.gov/signup/) and never commit it. `public/daily/` is not in git, but Vite copies it into `dist/`, so delete it to see how the map works without the files.
+
+To send requests through a proxy, set `VITE_USGS_API_BASE` when building.
+
+---
+
 ## Project Structure
 
 ```
@@ -213,28 +231,41 @@ USGS_Water_Data_Dashboard/
 ├── index.html              # App entry point
 ├── vite.config.js          # Vite build + test config
 ├── package.json
+├── scripts/
+│   ├── build-daily-files.js  # Makes the daily map files, one per state
+│   └── compare-old-new.mjs   # Compares the old and new USGS services (until 2027-02-22)
 ├── src/
 │   ├── main.js             # Top-level orchestrator, DOMContentLoaded init
 │   ├── constants.js        # PARAMETERS, colors, limits, shared lookups
 │   ├── style.css           # All application styles
 │   ├── api/
-│   │   ├── usgs.js         # USGS API fetch functions
-│   │   └── storage.js      # localStorage load/save
+│   │   ├── request.js      # Time limit, error messages, pause after a 429
+│   │   ├── waterdata.js    # Paged requests to the USGS Water Data APIs
+│   │   ├── usgs.js         # Sites, readings and percentiles for the sidebar and chart
+│   │   ├── series.js       # Sensors at a site, and which to show first
+│   │   ├── percentiles.js  # The one parser for historical percentiles
+│   │   ├── conditions.js   # Current conditions for the browse map
+│   │   ├── dailyFile.js    # Loads the daily map files
+│   │   ├── cache.js        # Keeps slow-changing answers in the browser
+│   │   ├── storage.js      # Saved settings
+│   │   └── watchlist.js    # Saved watchlists
 │   ├── ui/
 │   │   ├── browseMap.js    # National browse map (Leaflet)
+│   │   ├── browseMapPopup.js  # Map popups and location search
 │   │   ├── chart.js        # D3 chart rendering
 │   │   ├── controls.js     # Sidebar controls and event listeners
 │   │   ├── map.js          # Mini-map + Leaflet CDN loader
 │   │   ├── series.js       # Comparison series state management
-│   │   └── stats.js        # Stats panel, site info, qualifier banners
+│   │   ├── stats.js        # Stats panel, site info, qualifier banners
+│   │   └── watchlistDrawer.js
 │   └── utils/
 │       ├── format.js       # escapeHtml, formatRelativeTime
-│       ├── parse.js        # RDB + JSON response parsers
-│       └── stats.js        # Trend calculation, percentile band builder
-├── tests/
-│   ├── format.test.js
-│   ├── parse.test.js
-│   └── stats.test.js
+│       ├── parse.js        # Readings → chart series
+│       ├── stats.js        # Trend, conditions, percentile bands
+│       └── timezone.js     # The gage's own clock
+├── tests/                  # One file per module, plus app.test.js for main.js
+│   ├── helpers.js          # Stand-ins for the page, localStorage and USGS
+│   └── fixtures/           # Recorded USGS responses
 ├── dist/                   # Build output (generated, not committed)
 ├── README.md
 ├── DEVELOPMENT.md          # This file

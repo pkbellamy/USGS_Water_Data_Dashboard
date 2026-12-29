@@ -1,0 +1,116 @@
+{
+ "recorded": "2026-12-29",
+ "url": "https://api.waterdata.usgs.gov/ogcapi/v1/collections/latest-continuous/items?f=json&state_code=48&filter-lang=cql-text&filter=site_type_code%20IN%20%28%27ST%27%2C%27ST-CA%27%2C%27ST-DCH%27%2C%27ST-TS%27%29&time=P183D&properties=monitoring_location_id&limit=50000&skipGeometry=true",
+ "body": {
+  "type": "FeatureCollection",
+  "features": [
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_id": "USGS-08155300"
+    },
+    "id": "382f7a52-7609-4d0a-a4be-3d25b9150956",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_id": "USGS-08158922"
+    },
+    "id": "3cb1c65d-1de7-47cc-a453-200576aa37ae",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_id": "USGS-08159000"
+    },
+    "id": "5cf9d67f-1a03-42bf-b99d-c09a74a2df6a",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_id": "USGS-08158922"
+    },
+    "id": "82c6d6ee-c67b-4962-9e0c-80679261044b",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_id": "USGS-08155300"
+    },
+    "id": "a77eddf1-6757-43b6-b209-c948a490c7e6",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_id": "USGS-08155300"
+    },
+    "id": "b62c19e8-5021-477b-8ba4-3169f9b7da7a",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_id": "USGS-08158922"
+    },
+    "id": "b8bd8f75-2c33-4b64-9290-6c60e2dce9da",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_id": "USGS-08155300"
+    },
+    "id": "bb2cde89-9f00-45d7-9255-0a1fd4abdc2c",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_id": "USGS-08159000"
+    },
+    "id": "dc708d15-6fd1-4592-a76e-5191db176da2",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_id": "USGS-08159000"
+    },
+    "id": "de6d5c08-9f0c-4af2-9872-84f45cfb5705",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_id": "TX071-08161400"
+    },
+    "id": "df1159de-332c-4cc7-a842-aaa683cc07c7",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_id": "USGS-08159000"
+    },
+    "id": "f1b53740-4ae5-4fbc-8713-8a7e0ff30506",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "monitoring_location_id": "USGS-08158922"
+    },
+    "id": "f7ed2aff-7d01-4db4-8ce8-495c6d33a208",
+    "geometry": null
+   }
+  ],
+  "numberReturned": 2082,
+  "links": [],
+  "timeStamp": "2026-12-29T05:20:39.414849Z"
+ }
+}
