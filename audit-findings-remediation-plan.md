@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-28
 - **Code reviewed:** `src/` as of `827ea73` on `review-full-audit` (unchanged since `3e6f10c`)
-- **Status:** proposed. No fixes have been approved or started.
+- **Status:** batch 1 is done on the local branch `fix-batch-1-wrong-data` (not merged or deployed). Batches 2–4 have not started.
 
 This document merges three reports into one deduplicated list, ordered by risk to users:
 
@@ -238,7 +238,7 @@ Each batch gets its own commits. Each behavior fix gets a test that fails before
 
 | Batch | Items | Timing |
 |---|---|---|
-| 1. Wrong data | 2, 3, 4, 5, 6, 7, 21 | First |
+| 1. Wrong data (**done**) | 2, 3, 4, 5, 6, 7, 21 | First |
 | 2. Blocked tasks | 8, 9, 10, 11, 12, 13, 17, 18, 25 | Before January 11 |
 | 3. USGS migration | 1, 14, 15, 16, 27, 44 | **Live before January 25** |
 | 4. Safeguards | 20, 28, 29, 30, 38, 39 | Watchlist export before any change of web address |
@@ -247,6 +247,12 @@ Each batch gets its own commits. Each behavior fix gets a test that fails before
 ### Batch 1: wrong data
 
 Mostly small fixes in `main.js`, `chart.js`, `controls.js` and `series.js` that survive the migration. Item 4 is the largest, because nulls affect scales, statistics and exports.
+
+**Status:** done 2026-12-28. Notes for later batches:
+- Missing readings still count toward the date axis, so an outage at either end of the range is visible. Item 4 said to exclude them from scales.
+- Only readings USGS marks as missing create gaps. If USGS leaves out the rows entirely, the line still runs across.
+- Part of item 13 is done: a cancelled load no longer writes over a newer one or re-enables the button.
+- Part of item 19 is done: late parameter detection results are ignored.
 
 **Done when:**
 - Panning never changes the selected gage.

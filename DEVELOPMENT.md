@@ -142,7 +142,7 @@ Opens the app with a clean state without affecting your normal saved settings.
 npm test
 ```
 
-Runs the full Vitest test suite (182 tests across the files in `tests/`). Tests run in Node.js — no browser or server required.
+Runs the full Vitest test suite (224 tests across the files in `tests/`). Tests run in Node.js, with jsdom for the UI — no browser or server required.
 
 ### Watch mode (re-runs tests on file save)
 

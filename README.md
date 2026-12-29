@@ -81,7 +81,7 @@ npm run preview    # serve the dist/ build locally to verify
 ### Run tests
 
 ```bash
-npm test           # Vitest unit test suite (44 tests across utils and parse modules)
+npm test           # Vitest unit test suite (224 tests)
 ```
 
 ---
@@ -235,6 +235,17 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 ---
 
 ## Changelog
+
+### Unreleased — Audit batch 1: wrong data
+
+- Fixed: Panning the browse map no longer changes the gage selected in the sidebar; a selected gage that leaves the view stays in the list
+- Fixed: A gage is never rated against the previous gage's percentiles, and old statistics no longer appear beside an error
+- Fixed: Missing readings appear as gaps in the chart, with their quality notices (including seasonal, `Ssn`); they are left out of statistics and exports
+- Fixed: Percentile bands follow zoom, and the chart tooltip shows the condition
+- Fixed: Leaving the site number box no longer resets the parameter, and Load Data waits for parameter detection
+- Fixed: Comparison charts ignore blank rows, survive a series with no data, and take their labels from the data that loaded
+- Changed: Comparison series use the axis that matches their unit; a chart shows at most two units and lists any series left out
+- Changed: The Condition stat uses the map's colors
 
 ### 0.37 — 2026-12-27 — GitHub Pages deployment + browse-map condition accuracy
 
