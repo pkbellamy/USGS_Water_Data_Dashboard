@@ -1,4 +1,4 @@
-import { WATCHLIST_KEY } from '../constants.js';
+import { WATCHLIST_KEY, getParamName } from '../constants.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -43,8 +43,40 @@ function _emptyData() {
     return { version: 2, activeListId: null, lists: [] };
 }
 
+const _isText = v => typeof v === 'string' && v !== '';
+
+/** Keep the entries that name a site and a parameter; fill in anything else that is missing. */
+function _cleanEntries(entries) {
+    if (!Array.isArray(entries)) return [];
+    return entries
+        .filter(e => _isText(e?.siteId) && _isText(e?.paramCd) && /^\d{5}$/.test(e.paramCd))
+        .map(e => ({
+            ...e,
+            // Derived, not random: the id must be the same on every load for Remove to work
+            id:         _isText(e.id)         ? e.id         : `${e.siteId}-${e.paramCd}`,
+            siteLabel:  _isText(e.siteLabel)  ? e.siteLabel  : e.siteId,
+            paramLabel: _isText(e.paramLabel) ? e.paramLabel : getParamName(e.paramCd),
+        }));
+}
+
+/** Repair or skip damaged lists and entries, so they never stop the app from starting. */
+function _cleanData(data) {
+    const lists = data.lists
+        .filter(l => l && typeof l === 'object' && !Array.isArray(l))
+        .map((l, i) => ({
+            ...l,
+            id:      _isText(l.id)   ? l.id   : `list-${i}`,
+            name:    _isText(l.name) ? l.name : DEFAULT_LIST_NAME,
+            entries: _cleanEntries(l.entries),
+        }));
+    const activeListId = lists.some(l => l.id === data.activeListId)
+        ? data.activeListId
+        : lists[0]?.id ?? null;
+    return { ...data, activeListId, lists };
+}
+
 /**
- * Load watchlist data from localStorage.
+ * Load watchlist data from localStorage. Damaged lists and entries are left out.
  * Automatically migrates v1 (flat array) to v2.
  * Never throws — returns empty data on any parse error.
  * @returns {WatchlistData}
@@ -61,14 +93,14 @@ export function loadWatchlistData() {
                 id:        _generateId(),
                 name:      DEFAULT_LIST_NAME,
                 createdAt: Date.now(),
-                entries:   parsed.slice(0, MAX_LIST_ENTRIES),
+                entries:   _cleanEntries(parsed).slice(0, MAX_LIST_ENTRIES),
             };
             const data = { version: 2, activeListId: list.id, lists: [list] };
             _saveWatchlistData(data);   // persist the migrated format
             return data;
         }
 
-        if (parsed?.version === 2 && Array.isArray(parsed.lists)) return parsed;
+        if (parsed?.version === 2 && Array.isArray(parsed.lists)) return _cleanData(parsed);
         return _emptyData();
     } catch {
         return _emptyData();

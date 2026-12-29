@@ -72,6 +72,26 @@ describe('loadWatchlistData', () => {
         expect(loadWatchlistData()).toEqual(stored);
     });
 
+    it('skips damaged lists and entries, and keeps the good ones', () => {
+        const good = { id: 'e1', siteId: '1', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow', addedAt: 0 };
+        ls.setItem('usgs_watchlist', JSON.stringify({
+            version: 2, activeListId: 'gone',
+            lists: [null, 'x', { id: 'a', name: 'Mine', entries: [good, null, { siteId: 5 }] }, { id: 'b', name: 'No entries' }],
+        }));
+        const data = loadWatchlistData();
+        expect(data.activeListId).toBe('a');
+        expect(data.lists.map(l => [l.name, l.entries])).toEqual([['Mine', [good]], ['No entries', []]]);
+    });
+
+    it('repairs an entry that lost its id and labels, so it can still be removed', () => {
+        ls.setItem('usgs_watchlist', JSON.stringify({
+            version: 2, activeListId: 'a', lists: [{ id: 'a', name: 'Mine', entries: [{ siteId: '1', paramCd: '00060' }] }],
+        }));
+        const [entry] = loadWatchlistData().lists[0].entries;
+        expect(entry).toMatchObject({ siteLabel: '1', paramLabel: 'Streamflow' });
+        expect(removeEntry('a', entry.id).lists[0].entries).toEqual([]);
+    });
+
     // ── v1 migration ────────────────────────────────────────────────────────────
 
     it('migrates a v1 flat array to v2 format', () => {
