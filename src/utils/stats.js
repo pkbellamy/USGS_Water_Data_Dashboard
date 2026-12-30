@@ -43,7 +43,8 @@ export function calculateTrend(data) {
 /**
  * Build an array of { date, P10, P25, P75, P90 } for each calendar day in [xStart, xEnd].
  * Looks up each day in pctMap (keyed by "MM-DD"); days with no entry are skipped.
- * Days begin at midnight in `zone`, the gage's time zone.
+ * Days begin at midnight in `zone`, the gage's time zone. The last day's values also get an
+ * entry at xEnd, so that the bands reach the end of the chart.
  */
 export function buildPercentileBandData(xStart, xEnd, pctMap, zone) {
     const result = [];
@@ -53,6 +54,7 @@ export function buildPercentileBandData(xStart, xEnd, pctMap, zone) {
         const p = pctMap.get(toDay(date, zone).slice(5));
         if (p) result.push({ date, P10: p.P10, P25: p.P25, P75: p.P75, P90: p.P90 });
         else skipped++;
+        if (p && date < xEnd && startOfDay(first, zone, i + 1) > xEnd) result.push({ ...result.at(-1), date: xEnd });
     }
     return { data: result, hasGaps: skipped > 0 };
 }

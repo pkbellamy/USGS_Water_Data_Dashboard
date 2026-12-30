@@ -48,6 +48,72 @@ test('compares two gages in different units', async ({ page }) => {
     await expect(page.locator('#chart svg')).toContainText('°C');
 });
 
+const box = (page, selector) => page.locator(selector).boundingBox();
+const zoomLevel = page => page.evaluate(() => document.querySelector('#chart svg > g').__zoom.k);
+
+test('zooms the same way with the buttons and the wheel', async ({ page }) => {
+    await loadSite(page, FLOW);
+    await page.locator('#zoomIn').click();
+    await expect.poll(() => zoomLevel(page)).toBeCloseTo(1.5);
+    await page.locator('#chart svg').hover();
+    await page.mouse.wheel(0, -100);
+    await expect.poll(() => zoomLevel(page)).toBeGreaterThan(1.5);
+    await page.locator('#resetZoom').click();
+    await expect.poll(() => zoomLevel(page)).toBe(1);
+    await page.locator('#zoomIn').click();
+    await expect.poll(() => zoomLevel(page)).toBeCloseTo(1.5);
+});
+
+test('fits the chart to the window and the sidebar, and keeps the zoom', async ({ page }) => {
+    await loadSite(page, FLOW);
+    await expect(page.locator('#statsPanel')).toContainText('Near Normal');
+    await page.locator('#zoomIn').click();
+    await expect.poll(() => zoomLevel(page)).toBeCloseTo(1.5);
+    const fits = async () => {
+        const [svg, chart, legend] = [await box(page, '#chart svg'), await box(page, '#chart'), await box(page, '#legend')];
+        return Math.abs(svg.width - chart.width) < 1 && svg.y + svg.height <= legend.y;
+    };
+    const { width } = await box(page, '#chart svg');
+    await page.locator('#sidebar-collapse-btn').click();
+    await expect.poll(async () => (await box(page, '#chart svg')).width).toBeGreaterThan(width + 50);
+    await expect.poll(fits).toBe(true);
+    await page.setViewportSize({ width: 900, height: 600 });
+    await expect.poll(fits).toBe(true);
+    expect(await zoomLevel(page)).toBeCloseTo(1.5);
+});
+
+test('keeps the tooltip in the window and steady over the mean line', async ({ page }) => {
+    await loadSite(page, FLOW);
+    await expect(page.locator('.stats-line')).toHaveCount(3);
+    const chart = await box(page, '#chart svg');
+    let y = chart.y + 60;
+    await expect(async () => {   // a redraw, when the statistics arrive, hides it until the next move
+        await page.mouse.move(chart.x + chart.width - 32, ++y);
+        await expect(page.locator('.tooltip')).toHaveCSS('opacity', '1', { timeout: 500 });
+    }).toPass();
+    const tip = await box(page, '.tooltip');
+    expect(tip.x + tip.width).toBeLessThanOrEqual(page.viewportSize().width);
+
+    const line = await page.locator('.stats-line').first().evaluate(l => l.getBoundingClientRect().top);
+    const hit  = await page.evaluate(([x, y]) => document.elementFromPoint(x, y).tagName, [chart.x + 200, line]);
+    expect(hit).toBe('rect');
+});
+
+test('leaves room for the legend of many comparison series', async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await loadSite(page, FLOW);
+    for (let i = 0; i < 7; i++) {
+        await page.locator('#addSeriesBtn').click();
+        await page.locator('.series-site-input').last().fill(FLOW.code);
+    }
+    await page.locator('#fetchData').click();
+    await expect(page.locator('#legend .legend-item')).toHaveCount(8);
+    await expect.poll(async () => {
+        const [svg, legend] = [await box(page, '#chart svg'), await box(page, '#legend')];
+        return svg.y + svg.height <= legend.y;
+    }).toBe(true);
+});
+
 test('shows a state on the map and loads a gage from it', async ({ page }) => {
     await page.locator('#stateSelect').selectOption('DE');
     const marker = page.locator(`#browseMapContainer path[fill="${CONDITION_COLORS.normal.fill}"]`);

@@ -43,6 +43,24 @@ describe('parseNormals', () => {
     });
 });
 
+describe('February 29', () => {
+    const parse = (...values) => api.parseNormals([normals('A', ['m', values])], '00060').get('A')[0].days.get('02-29');
+
+    it('uses February 28 unless it has enough years of its own', () => {
+        const feb28 = percentiles('02-28', { 10: 5, 25: 6, 75: 7, 90: 8 }, 60);
+        expect(parse(feb28, percentiles('02-29', USUAL, 15))).toMatchObject({ P25: 6, n: 60 });
+        expect(parse(feb28)).toMatchObject({ P25: 6, n: 60 });
+        expect(parse(feb28, percentiles('02-29', USUAL, 25))).toMatchObject({ P25: 2, n: 25 });
+        expect(parse(percentiles('02-29', USUAL, 15))).toMatchObject({ P25: 2, n: 15 });
+    });
+
+    it('is always requested together with February 28', async () => {
+        const calls = stubUsgs({ normals: () => [] });
+        await api.fetchPercentiles(new Map([['A', ['s']]]), { parameterCode: '00060', from: '02-29', to: '02-29' });
+        expect([calls[0].query.get('start_date'), calls[0].query.get('end_date')]).toEqual(['02-28', '02-29']);
+    });
+});
+
 describe('fetchPercentiles', () => {
     const query  = { parameterCode: '00060', from: '12-28', to: '12-28' };
     const series = (id, extra) => feature({ id, monitoring_location_id: 'A', parameter_code: '00060', end: null, ...extra });

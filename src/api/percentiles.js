@@ -4,6 +4,7 @@
 
 import { getNormals, chunkIds, mapLimit } from './waterdata.js';
 import { fetchSeries } from './series.js';
+import { MIN_RANK_YEARS } from '../constants.js';
 
 /**
  * @typedef {{ P10: number, P25: number, P75: number, P90: number, min?: number, max?: number, n?: number }} DayPercentiles
@@ -45,6 +46,9 @@ function _parseDays(values) {
             ...(Number.isFinite(min) && { min }), ...(Number.isFinite(max) && { max }), ...(Number.isFinite(n) && { n }),
         });
     }
+    // February 29 has a quarter of the years of other days, too few to rank most gages by
+    const feb28 = days.get('02-28'), feb29 = days.get('02-29');
+    if (feb28 && !(feb29 && (feb29.n ?? MIN_RANK_YEARS) >= MIN_RANK_YEARS)) days.set('02-29', feb28);
     return days;
 }
 
@@ -75,7 +79,7 @@ export async function fetchPercentiles(sensorIds, { parameterCode, from, to }, {
     const batches = await mapLimit(chunkIds([...sensorIds.keys()], BATCH, ID_CHARS), CONCURRENCY, async siteIds => {
         const normals = parseNormals(await getNormals({
             monitoring_location_id: siteIds,
-            parameter_code: parameterCode, start_date: from, end_date: to, normal_type: 'DOY',
+            parameter_code: parameterCode, start_date: from === '02-29' ? '02-28' : from, end_date: to, normal_type: 'DOY',
             computation_type: ['percentile', 'minimum', 'maximum'],
         }, { timeoutMs: TIMEOUT_MS, ...options }), parameterCode);
 

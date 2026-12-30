@@ -101,6 +101,7 @@ let _loadHandler       = null;
 let _onSelect          = null;
 let _onMapStateSelect  = null;
 let _stateHighlight    = null;
+let _resizeObserver    = null;  // tells Leaflet when the sidebar changes the size of the map
 let _insetMaps         = [];
 let _insetWrapper      = null;
 let _onViewportSites   = null;
@@ -142,6 +143,7 @@ export function closeBrowseMap() {
         container.removeEventListener('click', _loadHandler);
         _loadHandler = null;
     }
+    _resizeObserver?.disconnect();
     _insetMaps.forEach(({ map }) => { map.remove(); });
     _insetMaps    = [];
     _insetWrapper?.remove();
@@ -327,6 +329,9 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
 
     _map.on('moveend', _loadVisibleStates);
     _map.on('zoomend', _updateInsetsVisibility);
+    _resizeObserver?.disconnect();
+    _resizeObserver = new ResizeObserver(() => _map?.invalidateSize({ debounceMoveend: true }));
+    _resizeObserver.observe(container);
     if (_stateOnOpen) zoomBrowseMapToState(_stateOnOpen);
     else _loadVisibleStates();
 }
@@ -678,6 +683,7 @@ function _getVisibleStates() {
 }
 
 async function _loadVisibleStates() {
+    if (!_map) return;   // the event after a resize comes late, maybe after the map closed
     const statusEl = document.getElementById('browseMapStatus');
 
     if (_map.getZoom() < MIN_ZOOM_LOAD && !_stateFilter) {

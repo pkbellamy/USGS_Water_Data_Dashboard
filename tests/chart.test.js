@@ -129,6 +129,34 @@ describe('comparison axes', () => {
     });
 });
 
+describe('ticks', () => {
+    const labels = () => [...document.querySelectorAll('.axis-bottom .tick')].map(t => t.textContent);
+
+    it('show the time between the dates on a short range', () => {
+        renderChart([series(Array(30).fill(1))], null);   // midnight to 5 AM the next day
+        expect(labels()).toContain('06/10');
+        expect(labels()).toContain('06/11');
+        expect(labels()).toContain('12 PM');
+        expect(new Set(labels()).size).toBe(labels().length);
+    });
+
+    it('name the date once if midnight is out of view', () => {
+        const s = series(Array(6).fill(1));
+        s.data.forEach(d => { d.date = new Date(d.date.getTime() + 9 * HOUR); });
+        renderChart([s], null);
+        expect(labels()[0]).toBe('06/10 9 AM');
+        expect(labels().filter(l => l.includes('/'))).toHaveLength(1);
+    });
+});
+
+describe('percentile bands', () => {
+    it('reach the last reading', () => {
+        renderChart([series(Array(43).fill(50))], pctMap(), { showBands: true });   // ends at 6 PM
+        const xs = path('.pct-normal').match(/-?[\d.]+(?=,)/g).map(Number);
+        expect(Math.max(...xs)).toBeCloseTo(600, 0);
+    });
+});
+
 describe('times', () => {
     // 2024-06-10 23:30 at a gage in Alaska. Tests run in other time zones, where it is already the 11th.
     const alaska = { iana: 'America/Anchorage', label: null };

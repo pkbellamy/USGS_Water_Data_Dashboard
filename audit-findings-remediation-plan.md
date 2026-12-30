@@ -450,14 +450,17 @@ GitHub limits: scheduled workflows run only from the default branch, can run lat
 
 **Part 1 (map and sidebar):** live since 2026-12-30 (pull request #4). It covers 19, 22, 23, 33, 34, 36, 41 and the daily run that hid its failure. Item 26 needed no work. The CSV files now start with a byte order mark, which some scripts may need to allow for.
 
-**Next:** the chart (24, 31, 35, 37), then housekeeping (40, 42, 43, Dependabot updates). The Medium and Low tables describe each item; their line numbers are from before batches 1 to 4.
+**Part 2 (chart):** written and tested on `fix-backlog-chart` on 2026-12-30; not merged. It covers 24, 31, 35 and 37. A live request confirmed item 37's example: site 03159540 has 60 years for February 28 and 15 for February 29.
+
+**Next:** housekeeping (40, 42, 43, Dependabot updates). The Medium and Low tables describe each item; their line numbers are from before batches 1 to 4.
 
 | Items | Status |
 |---|---|
 | 19, 22, 23, 33, 34, 36, 41 | Done in part 1 |
 | 26 | Closed: confirmed fixed by batch 3, with tests |
 | 42 | The additional parameters panel is gone. Other dead code and a linter are open. |
-| 24, 31, 35, 37, 40, 43 | Open |
+| 24, 31, 35, 37 | Done in part 2, not live yet |
+| 40, 43 | Open |
 
 New since the audit:
 - **Updates for pinned Actions.** Dependabot now covers security updates only. A `.github/dependabot.yml` for `github-actions` and `npm` would keep the pinned versions current.

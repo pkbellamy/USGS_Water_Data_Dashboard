@@ -5,6 +5,8 @@ import { escapeHtml } from '../utils/format.js';
 import { toClock, fromClock, toMonthDay, zoneLabel } from '../utils/timezone.js';
 const MIN_CHART_ZOOM = 1;
 const MAX_CHART_ZOOM = 10;
+const MIN_CHART_HEIGHT = 220;
+const BANDS = [['pct-outer', 'P10', 'P25'], ['pct-outer', 'P75', 'P90'], ['pct-normal', 'P25', 'P75']];
 
 // ── Naming convention ─────────────────────────────────────────────────────────
 // Module-level state and private helpers use the `_` prefix (_zoom, _currentX,
@@ -17,9 +19,12 @@ let _zoom       = null;   // d3.zoom behavior (reset on each renderChart call)
 let _currentX   = null;   // current (possibly zoomed) x scale
 let _tooltip    = null;   // persistent tooltip div — created once, reused across renders
 let _chartState = null;   // cached render context for incremental overlay updates
+let _drawnSize  = null;   // size of #chart right after the last render
 
 const _fmtClock = d3.utcFormat('%b %d, %Y %I:%M %p');
 const _fmtDay   = d3.utcFormat('%m/%d');
+const _fmtHour  = d3.utcFormat('%-I %p');
+const _fmtMin   = d3.utcFormat('%-I:%M %p');
 
 /** A reading's time on the gage's clock, e.g. "Jul 04, 2026 02:15 PM CDT", as escaped HTML. */
 function _fmtDate(date, zone) {
@@ -27,14 +32,29 @@ function _fmtDate(date, zone) {
 }
 
 /**
+ * Tick labels for times on the gage's clock: the date at midnight and the time in between.
+ * If no tick is at midnight, the first one gives both.
+ */
+function _tickLabels(clocks) {
+    const isMidnight = c => c.getTime() % 86_400_000 === 0;
+    const dated      = clocks.some(isMidnight);
+    return clocks.map((c, i) => {
+        if (isMidnight(c)) return _fmtDay(c);
+        const time = (c.getUTCMinutes() ? _fmtMin : _fmtHour)(c);
+        return i === 0 && !dated ? `${_fmtDay(c)} ${time}` : time;
+    });
+}
+
+/**
  * Bottom axis with ticks at round times on the gage's clock. d3's own time scale would
  * place and label them in the viewer's time zone.
  */
 function _xAxis(x, width, zone) {
-    const clock = d3.scaleUtc().domain(x.domain().map(d => toClock(d, zone)));
+    const clocks = d3.scaleUtc().domain(x.domain().map(d => toClock(d, zone))).ticks(width > 600 ? 8 : 5);
+    const labels = _tickLabels(clocks);
     return d3.axisBottom(x)
-        .tickValues(clock.ticks(width > 600 ? 8 : 5).map(t => fromClock(t, zone)))
-        .tickFormat(d => _fmtDay(toClock(d, zone)));
+        .tickValues(clocks.map(t => fromClock(t, zone)))
+        .tickFormat((_, i) => labels[i]);
 }
 
 /** Axis title naming the time zone in use, e.g. "Date (CST/CDT)". */
@@ -45,11 +65,16 @@ function _dateAxisLabel(x, zone) {
 // ── Zoom controls ─────────────────────────────────────────────────────────────
 
 export function zoomIn() {
-    if (_zoom) d3.select('#chart svg').transition().call(_zoom.scaleBy, 1.5);
+    _zoomBy(1.5);
 }
 
 export function zoomOut() {
-    if (_zoom) d3.select('#chart svg').transition().call(_zoom.scaleBy, 0.75);
+    _zoomBy(0.75);
+}
+
+// d3 keeps the zoom level on the element, so this must be the one that the wheel acts on
+function _zoomBy(factor) {
+    _chartState?.svg.transition().call(_zoom.scaleBy, factor);
 }
 
 // ── Private helpers ───────────────────────────────────────────────────────────
@@ -114,6 +139,17 @@ function _areaGen(x, y, height) {
         .x(d => x(d.date)).y0(height).y1(d => y(d.value)).curve(d3.curveMonotoneX);
 }
 
+/** Area generator for one percentile band. */
+function _bandArea(x, y, low, high) {
+    return d3.area().x(d => x(d.date)).y0(d => y(d[low])).y1(d => y(d[high])).curve(d3.curveMonotoneX);
+}
+
+/** Mean, minimum and maximum of a single-series chart. */
+function _summary([{ data }]) {
+    const values = validReadings(data).map(d => d.value);
+    return { mean: d3.mean(values), min: d3.min(values), max: d3.max(values) };
+}
+
 /** Names of the USGS quality codes on a reading, as escaped HTML. */
 function _qualifierText(d) {
     return (d.qualifiers || []).map(q => escapeHtml(QUALIFIER_CODES[q]?.short || q)).join(', ');
@@ -140,6 +176,17 @@ function _drawSeries(dataG, seriesArray, x, yForSeries, height, isMulti) {
                 .attr('d', lineGen);
         }
     });
+}
+
+/** Show the tooltip beside the pointer, on the side where it fits in the window. */
+function _showTooltip(html, pageX, pageY) {
+    // Measured in the corner: near the right edge the browser would squeeze it
+    _tooltip.html(html).style('left', '0px').style('top', '0px').style('opacity', 1);
+    const { offsetWidth: w, offsetHeight: h } = _tooltip.node();
+    const { clientWidth, clientHeight }       = document.documentElement;
+    const left = pageX + 15 + w > window.scrollX + clientWidth ? pageX - 15 - w : pageX + 15;
+    const top  = Math.min(pageY - 15, window.scrollY + clientHeight - h - 5);
+    _tooltip.style('left', `${Math.max(left, window.scrollX)}px`).style('top', `${Math.max(top, window.scrollY)}px`);
 }
 
 /**
@@ -196,14 +243,11 @@ function _buildTooltip(state) {
                     }
                 }
 
-                tooltip.style('opacity', 1)
-                    .html(`
+                _showTooltip(`
                         <div class="tooltip-date">${_fmtDate(d.date, s.zone)}</div>
                         <div class="tooltip-value">${missing ? 'No reading' : `${d.value.toFixed(2)} ${getParamUnit(s.parameterCode)}`}</div>
                         ${qualText ? `<div class="tooltip-qualifier">${qualText}</div>` : ''}
-                        ${pctText}`)
-                    .style('left', (pageX + 15) + 'px')
-                    .style('top',  (pageY - 15) + 'px');
+                        ${pctText}`, pageX, pageY);
 
             } else {
                 // Multi-series tooltip
@@ -228,10 +272,7 @@ function _buildTooltip(state) {
 
                 if (!headerDate) return;
 
-                tooltip.style('opacity', 1)
-                    .html(`<div class="tooltip-date">${_fmtDate(headerDate, zone)}</div>${rows.join('')}`)
-                    .style('left', (pageX + 15) + 'px')
-                    .style('top',  (pageY - 15) + 'px');
+                _showTooltip(`<div class="tooltip-date">${_fmtDate(headerDate, zone)}</div>${rows.join('')}`, pageX, pageY);
             }
         })
         .on('mouseout touchend touchcancel', () => {
@@ -268,24 +309,10 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
     const margin = { top: 20, right: needsDualY ? 70 : 30, bottom: 70, left: 70 };
     const width  = container.clientWidth - margin.left - margin.right;
 
-    // Compute available chart height from the container minus all visible siblings.
-    // The legend is display:none at first render, so reserve space for it to avoid overlap.
-    const chartContainerEl = container.parentElement;
-    let siblingsH = 0;
-    for (const child of chartContainerEl.children) {
-        if (child !== container) siblingsH += child.offsetHeight;
-    }
-    // legend.offsetHeight excludes its margin-top (16px); account for it explicitly.
-    // When legend is hidden its offsetHeight is 0, so reserve the full height + margin.
-    const legendEl = document.getElementById('legend');
-    const legendVisible = legendEl && legendEl.offsetHeight > 0;
-    const legendReserve  = legendVisible ? 0  : 76; // hidden: reserve height+margin
-    const legendMargin   = legendVisible ? 16 : 0;  // visible: add the margin-top gap
-    const containerPadding = 26; // 12px top + 14px bottom (.chart-container padding)
-    const availH = Math.max(
-        chartContainerEl.clientHeight - siblingsH - legendMargin - containerPadding - legendReserve,
-        220
-    );
+    // Fill in the legend first: the layout then leaves #chart the height that remains
+    if (isMulti) _showComparisonLegend(seriesArray);
+    else if (showStats) _updateLegend(_summary(seriesArray), seriesArray[0].parameterCode, currentPercentileData, showBands);
+    const availH = Math.max(container.clientHeight, MIN_CHART_HEIGHT);
     const height = availH - margin.top - margin.bottom;
 
     const svgEl = d3.select(container)
@@ -310,14 +337,6 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
     const { x, y, yRight, yForSeries } = _buildScales(seriesArray, width, height, needsDualY);
     _currentX = x;
 
-    // ── Percentile band data (single-series only) ─────────────────────────────
-    let pctBandData = null;
-    let pctHasGaps  = false;
-    if (!isMulti && currentPercentileData && currentPercentileData !== 'error' && currentPercentileData !== false) {
-        const [xStart, xEnd] = x.domain(); // x domain = [new Date(minT), new Date(maxT)]
-        ({ data: pctBandData, hasGaps: pctHasGaps } = buildPercentileBandData(xStart, xEnd, currentPercentileData, zone));
-    }
-
     // ── Area gradient (single-series) ─────────────────────────────────────────
     if (!isMulti) {
         const grad = svgEl.select('defs').append('linearGradient')
@@ -333,58 +352,8 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
     svg.append('g').attr('class', 'grid')
         .call(d3.axisLeft(y).tickSize(-width).tickFormat(''));
 
-    // ── Percentile bands ──────────────────────────────────────────────────────
-    if (pctBandData?.length && showBands) {
-        const bandArea = d3.area().x(d => x(d.date)).curve(d3.curveMonotoneX);
-        // Outer bands: P10–P25 and P75–P90
-        bandG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-outer')
-            .attr('d', bandArea.y0(d => y(d.P10)).y1(d => y(d.P25)));
-        bandG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-outer')
-            .attr('d', bandArea.y0(d => y(d.P75)).y1(d => y(d.P90)));
-        // Normal range: P25–P75
-        bandG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-normal')
-            .attr('d', bandArea.y0(d => y(d.P25)).y1(d => y(d.P75)));
-
-        if (pctHasGaps) {
-            svg.append('text')
-                .attr('class', 'pct-gap-notice')
-                .attr('x', width)
-                .attr('y', height + margin.bottom - 2)
-                .attr('text-anchor', 'end')
-                .text('* Percentile band incomplete — historical data unavailable for some dates');
-        }
-    }
-
     // ── Draw series ───────────────────────────────────────────────────────────
     _drawSeries(dataG, seriesArray, x, yForSeries, height, isMulti);
-
-    // ── Statistical reference lines (single-series, showStats checked) ────────
-    if (!isMulti && showStats) {
-        const vals   = validReadings(seriesArray[0].data).map(d => d.value);
-        const mean   = d3.mean(vals);
-        const minVal = d3.min(vals);
-        const maxVal = d3.max(vals);
-
-        [[mean, '#2d5016'], [minVal, '#c33'], [maxVal, '#c33']].forEach(([v, color]) => {
-            svg.append('line').attr('class', 'stats-line')
-                .attr('x1', 0).attr('x2', width)
-                .attr('y1', y(v)).attr('y2', y(v))
-                .attr('stroke', color);
-        });
-
-        _updateLegend(mean, minVal, maxVal, seriesArray[0].parameterCode, currentPercentileData, showBands);
-    }
-
-    // ── Multi-series legend ───────────────────────────────────────────────────
-    if (isMulti) {
-        const legend = document.getElementById('legend');
-        legend.innerHTML = seriesArray.map(s => `
-            <div class="legend-item">
-                <div class="legend-color" style="background:${s.color};"></div>
-                <span>${escapeHtml(s.siteName)} — ${escapeHtml(getParamName(s.parameterCode))}</span>
-            </div>`).join('');
-        legend.style.display = 'flex';
-    }
 
     // ── X axis ───────────────────────────────────────────────────────────────
     svg.append('g').attr('class', 'axis axis-bottom')
@@ -438,8 +407,8 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
 
     // ── Cache context for overlay updates, tooltip and zoom ───────────────────
     _chartState = {
-        seriesArray, currentPercentileData, x, y, yRight, yForSeries,
-        svg, dataG, bandG, pctBandData, pctHasGaps,
+        seriesArray, currentPercentileData, showBands, showStats, x, y, yRight, yForSeries,
+        svg, dataG, bandG, pctBandData: null, pctHasGaps: false,
         width, height, margin, isMulti, needsDualY, zone,
     };
     const state = _chartState;
@@ -453,6 +422,42 @@ export function renderChart(seriesArray, currentPercentileData, { showBands = fa
         .on('zoom', event => _zoomed(event, state));
 
     svg.call(_zoom);
+    updateChartOverlays({ showBands, showStats, pctData: currentPercentileData });
+    _drawnSize = _chartSize();
+}
+
+// ── Resizing ──────────────────────────────────────────────────────────────────
+
+function _chartSize() {
+    const { clientWidth, clientHeight } = document.getElementById('chart');
+    return `${clientWidth}x${clientHeight}`;
+}
+
+/** Redraw the chart whenever its place on the page changes size. Call once. */
+export function watchChartSize() {
+    let timer;
+    const redraw = () => {
+        if (_chartState && d3.active(_chartState.svg.node())) later();   // let a zoom animation finish
+        else _redrawIfResized();
+    };
+    const later = () => {
+        clearTimeout(timer);
+        timer = setTimeout(redraw, 100);
+    };
+    new ResizeObserver(later).observe(document.getElementById('chart'));
+}
+
+/** Draw the chart again at its new size, zoomed to the same dates. */
+function _redrawIfResized() {
+    // An error message may have replaced the chart
+    if (!_chartState?.svg.node().isConnected || _chartSize() === _drawnSize) return;
+    const { seriesArray, currentPercentileData, showBands, showStats, svg, width } = _chartState;
+    if (document.getElementById('chart').clientWidth === 0) return;
+    const { k, x, y } = d3.zoomTransform(svg.node());
+    svg.interrupt();
+    renderChart(seriesArray, currentPercentileData, { showBands, showStats });
+    const { svg: newSvg, width: newWidth } = _chartState;
+    newSvg.call(_zoom.transform, d3.zoomIdentity.translate(x * newWidth / width, y).scale(k));
 }
 
 /**
@@ -477,6 +482,7 @@ export function clearChartState() {
  */
 export function updateChartOverlays({ showBands = false, showStats = false, pctData } = {}) {
     if (!_chartState) return;
+    Object.assign(_chartState, { showBands, showStats });
 
     // Update cached percentile data if new data arrived
     if (pctData !== undefined) {
@@ -500,13 +506,10 @@ export function updateChartOverlays({ showBands = false, showStats = false, pctD
     bandG.selectAll('*').remove();
     svg.selectAll('.pct-gap-notice').remove();
     if (pctBandData?.length && showBands && !isMulti) {
-        const bandArea = d3.area().x(d => _currentX(d.date)).curve(d3.curveMonotoneX);
-        bandG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-outer')
-            .attr('d', bandArea.y0(d => y(d.P10)).y1(d => y(d.P25)));
-        bandG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-outer')
-            .attr('d', bandArea.y0(d => y(d.P75)).y1(d => y(d.P90)));
-        bandG.append('path').datum(pctBandData).attr('class', 'percentile-band pct-normal')
-            .attr('d', bandArea.y0(d => y(d.P25)).y1(d => y(d.P75)));
+        for (const [cls, low, high] of BANDS) {
+            bandG.append('path').attr('class', `percentile-band ${cls}`)
+                .attr('d', _bandArea(_currentX, y, low, high)(pctBandData));
+        }
         if (pctHasGaps) {
             svg.append('text')
                 .attr('class', 'pct-gap-notice')
@@ -520,16 +523,13 @@ export function updateChartOverlays({ showBands = false, showStats = false, pctD
     // ── Stat lines ────────────────────────────────────────────────────────────
     svg.selectAll('.stats-line').remove();
     if (!isMulti && showStats) {
-        const vals   = validReadings(seriesArray[0].data).map(d => d.value);
-        const mean   = d3.mean(vals);
-        const minVal = d3.min(vals);
-        const maxVal = d3.max(vals);
-        [[mean, '#2d5016'], [minVal, '#c33'], [maxVal, '#c33']].forEach(([v, color]) => {
+        const summary = _summary(seriesArray);
+        [[summary.mean, '#2d5016'], [summary.min, '#c33'], [summary.max, '#c33']].forEach(([v, color]) => {
             svg.append('line').attr('class', 'stats-line')
                 .attr('x1', 0).attr('x2', width)
                 .attr('y1', y(v)).attr('y2', y(v)).attr('stroke', color);
         });
-        _updateLegend(mean, minVal, maxVal, seriesArray[0].parameterCode, currentPercentileData, showBands);
+        _updateLegend(summary, seriesArray[0].parameterCode, currentPercentileData, showBands);
     } else if (!isMulti) {
         // Hide legend for single-series when stats are off
         // (multi-series legend is managed by renderChart and is never hidden here)
@@ -546,14 +546,24 @@ export function resetZoom() {
     _chartState.svg.transition().call(_zoom.transform, d3.zoomIdentity);
 }
 
-// ── Legend renderer (single-series only) ─────────────────────────────────────
+// ── Legends ──────────────────────────────────────────────────────────────────
+
+function _showComparisonLegend(seriesArray) {
+    const legend = document.getElementById('legend');
+    legend.innerHTML = seriesArray.map(s => `
+        <div class="legend-item">
+            <div class="legend-color" style="background:${s.color};"></div>
+            <span>${escapeHtml(s.siteName)} — ${escapeHtml(getParamName(s.parameterCode))}</span>
+        </div>`).join('');
+    legend.style.display = 'flex';
+}
 
 /**
  * Update the #legend element for a single-series chart.
  * Called only from within renderChart / updateChartOverlays when showStats is true.
  * Moved here from stats.js (W5-E) to eliminate the peer-module import.
  */
-function _updateLegend(mean, min, max, paramCode, currentPercentileData, showBands = false) {
+function _updateLegend({ mean, min, max }, paramCode, currentPercentileData, showBands = false) {
     const legend = document.getElementById('legend');
     const unit   = getParamUnit(paramCode);
 
@@ -607,11 +617,7 @@ function _zoomed(event, state) {
         svg.select('.area-main').attr('d', _areaGen(newX, y, height)(seriesArray[0].data));
 
         if (pctBandData?.length) {
-            const zBand  = d3.area().x(d => newX(d.date)).curve(d3.curveMonotoneX);
-            const outers = bandG.selectAll('.pct-outer').nodes();
-            if (outers[0]) d3.select(outers[0]).attr('d', zBand.y0(d => y(d.P10)).y1(d => y(d.P25))(pctBandData));
-            if (outers[1]) d3.select(outers[1]).attr('d', zBand.y0(d => y(d.P75)).y1(d => y(d.P90))(pctBandData));
-            bandG.select('.pct-normal').attr('d', zBand.y0(d => y(d.P25)).y1(d => y(d.P75))(pctBandData));
+            bandG.selectAll('.percentile-band').attr('d', (_, i) => _bandArea(newX, y, BANDS[i][1], BANDS[i][2])(pctBandData));
         }
     } else {
         seriesArray.forEach((s, i) => {

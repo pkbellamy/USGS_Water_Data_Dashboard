@@ -9,7 +9,7 @@ import { escapeHtml } from './utils/format.js';
 import { triggerDownload } from './utils/download.js';
 import { toDay, zoneLabel } from './utils/timezone.js';
 
-import { renderChart, updateChartOverlays, clearChartState, resetZoom, zoomIn, zoomOut } from './ui/chart.js';
+import { renderChart, updateChartOverlays, clearChartState, resetZoom, zoomIn, zoomOut, watchChartSize } from './ui/chart.js';
 import {
     showError, showErrorHtml, displayStatistics, displaySiteInfo,
     displayQualifierNotice, initSiteInfoEvents,
@@ -322,13 +322,14 @@ function _renderLoadedData(parsedSeries, failedSeries, allRequests) {
         document.getElementById('statsPanel').style.display = 'none';
     }
 
-    renderChart(currentData, currentPercentileData, _chartOpts());
-
     document.getElementById('chartTitle').textContent = isMulti
         ? 'Comparison'
         : `${getParamName(parameterCode)} — ${currentData[0].siteName}`;
 
     document.getElementById('zoomControls').style.display = 'flex';
+
+    // Last, because the chart takes the height that the rest leaves
+    renderChart(currentData, currentPercentileData, _chartOpts());
 
     // Update watchlist star to reflect whether this site+param is already saved
     if (!isMulti) {
@@ -636,6 +637,7 @@ function init() {
     // Wire main panel controls
     initMainPanelEvents();
     initSiteInfoEvents();
+    watchChartSize();
     initWatchlistDrawer({ onLoad: onWatchlistLoad, onCompare: onWatchlistCompare });
 
     // Restore saved settings
