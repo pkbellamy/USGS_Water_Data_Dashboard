@@ -10,5 +10,6 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    include: ['tests/**/*.test.js'],   // e2e/ is for Playwright
   },
 });

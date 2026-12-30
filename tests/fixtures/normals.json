@@ -1,0 +1,762 @@
+{
+ "recorded": "2026-12-29",
+ "url": "https://api.waterdata.usgs.gov/statistics/v0/observationNormals?monitoring_location_id=USGS-03339000&monitoring_location_id=USGS-08159000&monitoring_location_id=USGS-08188590&parameter_code=00060&start_date=12-28&end_date=12-28&normal_type=DOY&computation_type=percentile&computation_type=minimum&computation_type=maximum",
+ "body": {
+  "type": "FeatureCollection",
+  "features": [
+   {
+    "type": "Feature",
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      -87.59761111,
+      40.10108333
+     ]
+    },
+    "properties": {
+     "monitoring_location_id": "USGS-03339000",
+     "monitoring_location_name": "VERMILION RIVER NEAR DANVILLE, IL",
+     "site_type": "Stream",
+     "site_type_code": "ST",
+     "country_code": "US",
+     "state_code": "17",
+     "county_code": "183",
+     "data": [
+      {
+       "parameter_code": "00060",
+       "unit_of_measure": "ft^3/s",
+       "parent_time_series_id": "2ec12d3c58d94a0f84bad89d55ac08f7",
+       "parent_statistic_id": "00003",
+       "parent_statistic_name": "Mean",
+       "values": [
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "23000.0",
+         "sample_count": 105,
+         "approval_status": "approved",
+         "computation_id": "f2b3eca3-eaa7-40e9-81d4-31442787acb2",
+         "computation": "maximum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "19.0",
+         "sample_count": 105,
+         "approval_status": "approved",
+         "computation_id": "67ae79ac-7a40-43e6-8764-06c9e42e4577",
+         "computation": "minimum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "values": [
+          "37.3",
+          "53.36",
+          "133.5",
+          "453.0",
+          "1230.0",
+          "2746.0",
+          "5785.0"
+         ],
+         "percentiles": [
+          "5",
+          "10",
+          "25",
+          "50",
+          "75",
+          "90",
+          "95"
+         ],
+         "sample_count": 105,
+         "approval_status": "approved",
+         "computation_id": "29ee26b2-60db-4ace-aeea-a700bce8bd15",
+         "computation": "percentile"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      -97.68861378,
+      30.17798987
+     ]
+    },
+    "properties": {
+     "monitoring_location_id": "USGS-08159000",
+     "monitoring_location_name": "Onion Ck at US Hwy 183, Austin, TX",
+     "site_type": "Stream",
+     "site_type_code": "ST",
+     "country_code": "US",
+     "state_code": "48",
+     "county_code": "453",
+     "data": [
+      {
+       "parameter_code": "00060",
+       "unit_of_measure": "ft^3/s",
+       "parent_time_series_id": "e07c3bcadfd14a2c89b2a1e41ba81802",
+       "parent_statistic_id": "00001",
+       "parent_statistic_name": "Max",
+       "values": [
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "1260.0",
+         "sample_count": 25,
+         "approval_status": "approved",
+         "computation_id": "2efaa531-cb49-41af-a7f6-4af5813f7680",
+         "computation": "maximum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "0.0",
+         "sample_count": 25,
+         "approval_status": "approved",
+         "computation_id": "bb82f869-418a-443f-b7c1-cf7868de2ddd",
+         "computation": "minimum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "values": [
+          "0.006",
+          "0.338",
+          "4.02",
+          "9.19",
+          "17.1",
+          "235.8",
+          "979.2"
+         ],
+         "percentiles": [
+          "5",
+          "10",
+          "25",
+          "50",
+          "75",
+          "90",
+          "95"
+         ],
+         "sample_count": 25,
+         "approval_status": "approved",
+         "computation_id": "3ce30e21-e04b-425a-a5e0-168a521e96a9",
+         "computation": "percentile"
+        }
+       ]
+      },
+      {
+       "parameter_code": "00060",
+       "unit_of_measure": "ft^3/s",
+       "parent_time_series_id": "578d0e43ecf144f8a4eede74da49fed5",
+       "parent_statistic_id": "00002",
+       "parent_statistic_name": "Min",
+       "values": [
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "408.0",
+         "sample_count": 25,
+         "approval_status": "approved",
+         "computation_id": "197bbad4-98e3-4bcb-a749-e257fe466680",
+         "computation": "maximum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "0.0",
+         "sample_count": 25,
+         "approval_status": "approved",
+         "computation_id": "084f5812-ef13-4fc5-8b7c-869e99ae6c96",
+         "computation": "minimum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "values": [
+          "0.003",
+          "0.19",
+          "1.625",
+          "8.06",
+          "16.3",
+          "169.6",
+          "340.8"
+         ],
+         "percentiles": [
+          "5",
+          "10",
+          "25",
+          "50",
+          "75",
+          "90",
+          "95"
+         ],
+         "sample_count": 25,
+         "approval_status": "approved",
+         "computation_id": "c9134923-3f7e-4155-b970-d5df49fc1f4f",
+         "computation": "percentile"
+        }
+       ]
+      },
+      {
+       "parameter_code": "00060",
+       "unit_of_measure": "ft^3/s",
+       "parent_time_series_id": "c9d5cf88634b48fa80306a12b7cbe745",
+       "parent_statistic_id": "00003",
+       "parent_statistic_name": "Mean",
+       "values": [
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "750.0",
+         "sample_count": 56,
+         "approval_status": "approved",
+         "computation_id": "7fd66153-7ff3-47af-b82e-73b3052df8f3",
+         "computation": "maximum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "0.0",
+         "sample_count": 56,
+         "approval_status": "approved",
+         "computation_id": "cc3d32ec-eeca-42dd-bb31-f317c7016daf",
+         "computation": "minimum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "values": [
+          "0.0",
+          "0.508",
+          "2.433",
+          "8.35",
+          "31.8",
+          "297.3",
+          "588.8"
+         ],
+         "percentiles": [
+          "5",
+          "10",
+          "25",
+          "50",
+          "75",
+          "90",
+          "95"
+         ],
+         "sample_count": 56,
+         "approval_status": "approved",
+         "computation_id": "55735cd3-1e70-4d29-8406-f01ea0ee6954",
+         "computation": "percentile"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "type": "Feature",
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      -96.78142778,
+      28.50548889
+     ]
+    },
+    "properties": {
+     "monitoring_location_id": "USGS-08188590",
+     "monitoring_location_name": "North end of GBRA Calhoun Canal nr Long Mott,TX",
+     "site_type": "Canal",
+     "site_type_code": "ST-CA",
+     "country_code": "US",
+     "state_code": "48",
+     "county_code": "057",
+     "data": [
+      {
+       "parameter_code": "00060",
+       "unit_of_measure": "ft^3/s",
+       "parent_time_series_id": "ee655b59d3f7457a8b390e2a378c26d1",
+       "parent_statistic_id": "00003",
+       "parent_statistic_name": "Mean",
+       "values": [
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "76.4",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "e016741d-8e37-4b04-b628-8b1c767cd922",
+         "computation": "maximum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "20.2",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "5a6a3409-c11a-4d4e-8de0-0e83a7864c50",
+         "computation": "minimum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "values": [
+          "nan",
+          "20.94",
+          "29.4",
+          "42.9",
+          "58.225",
+          "74.65",
+          "nan"
+         ],
+         "percentiles": [
+          "5",
+          "10",
+          "25",
+          "50",
+          "75",
+          "90",
+          "95"
+         ],
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "2661ae2c-522a-4be6-8727-23ba74418f0b",
+         "computation": "percentile"
+        }
+       ]
+      },
+      {
+       "parameter_code": "00060",
+       "unit_of_measure": "ft^3/s",
+       "parent_time_series_id": "1a3f05af52964b52bb109b33c4e07547",
+       "parent_statistic_id": "00002",
+       "parent_statistic_name": "Min",
+       "values": [
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "71.2",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "509009fd-222f-4059-8a9e-d850f0bbd041",
+         "computation": "maximum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "-3.42",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "3e80af90-250f-4c96-9b78-768ffe8b7e71",
+         "computation": "minimum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "values": [
+          "nan",
+          "-3.073",
+          "10.588",
+          "24.75",
+          "54.375",
+          "69.6",
+          "nan"
+         ],
+         "percentiles": [
+          "5",
+          "10",
+          "25",
+          "50",
+          "75",
+          "90",
+          "95"
+         ],
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "78f9dd0c-4e4d-442f-9b4f-502c48756670",
+         "computation": "percentile"
+        }
+       ]
+      },
+      {
+       "parameter_code": "00060",
+       "unit_of_measure": "ft^3/s",
+       "parent_time_series_id": "c296e5334ee94b8ca00e38eebcef6641",
+       "parent_statistic_id": "00001",
+       "parent_statistic_name": "Max",
+       "values": [
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "98.8",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "ac55ec24-3897-4791-8012-5e79b478f10f",
+         "computation": "maximum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "33.5",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "6fc0d3ed-081a-4f13-b5c7-84ab18f27112",
+         "computation": "minimum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "values": [
+          "nan",
+          "34.76",
+          "46.4",
+          "54.9",
+          "77.775",
+          "96.75",
+          "nan"
+         ],
+         "percentiles": [
+          "5",
+          "10",
+          "25",
+          "50",
+          "75",
+          "90",
+          "95"
+         ],
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "213e4b92-6409-4f31-9aef-c0ace6ccb96e",
+         "computation": "percentile"
+        }
+       ]
+      },
+      {
+       "parameter_code": "00060",
+       "unit_of_measure": "ft^3/s",
+       "parent_time_series_id": "df4e724495c64e899d1e46f861f03e49",
+       "parent_statistic_id": "00003",
+       "parent_statistic_name": "Mean",
+       "values": [
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "73.7",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "ef258916-2992-4b69-920d-cf6ccb35f347",
+         "computation": "maximum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "27.0",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "6cc1539c-50e9-4e24-a184-2fc5c51f765e",
+         "computation": "minimum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "values": [
+          "nan",
+          "27.28",
+          "34.0",
+          "46.65",
+          "54.775",
+          "72.58",
+          "nan"
+         ],
+         "percentiles": [
+          "5",
+          "10",
+          "25",
+          "50",
+          "75",
+          "90",
+          "95"
+         ],
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "2230e168-aac5-49a4-8d79-f5ab702adc64",
+         "computation": "percentile"
+        }
+       ]
+      },
+      {
+       "parameter_code": "00060",
+       "unit_of_measure": "ft^3/s",
+       "parent_time_series_id": "21ccae83109945908637d85c01fdf3d3",
+       "parent_statistic_id": "00001",
+       "parent_statistic_name": "Max",
+       "values": [
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "79.6",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "d4e64700-b1ba-45ed-af03-24f586174c07",
+         "computation": "maximum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "26.8",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "9ae3af24-9956-4748-85ca-c92394563506",
+         "computation": "minimum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "values": [
+          "nan",
+          "27.23",
+          "43.925",
+          "61.25",
+          "77.95",
+          "79.51",
+          "nan"
+         ],
+         "percentiles": [
+          "5",
+          "10",
+          "25",
+          "50",
+          "75",
+          "90",
+          "95"
+         ],
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "4919c596-0682-497b-8dea-ac295674e2c9",
+         "computation": "percentile"
+        }
+       ]
+      },
+      {
+       "parameter_code": "00060",
+       "unit_of_measure": "ft^3/s",
+       "parent_time_series_id": "35c2bcd0281f449f86c0a9f803d9e91e",
+       "parent_statistic_id": "00002",
+       "parent_statistic_name": "Min",
+       "values": [
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "71.9",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "cf9d6813-275c-49fe-a218-eab915b78106",
+         "computation": "maximum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "-11.0",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "da57f77d-489e-41b1-929b-b90347222603",
+         "computation": "minimum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "values": [
+          "nan",
+          "-10.92",
+          "3.428",
+          "13.15",
+          "59.125",
+          "70.69",
+          "nan"
+         ],
+         "percentiles": [
+          "5",
+          "10",
+          "25",
+          "50",
+          "75",
+          "90",
+          "95"
+         ],
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "d762a9a8-7d5b-4d73-9bf5-a286d5629e3f",
+         "computation": "percentile"
+        }
+       ]
+      },
+      {
+       "parameter_code": "00060",
+       "unit_of_measure": "ft^3/s",
+       "parent_time_series_id": "1ba52b99d2cd4e3a8daa41ca6db5ee1f",
+       "parent_statistic_id": "00002",
+       "parent_statistic_name": "Min",
+       "values": [
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "69.1",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "f40065ed-c35a-4542-bc6b-95391a840ca5",
+         "computation": "maximum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "0.47",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "9e451e40-08c9-4d9c-8293-ad9f84c1dfaa",
+         "computation": "minimum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "values": [
+          "nan",
+          "1.253",
+          "12.8",
+          "36.95",
+          "47.025",
+          "67.05",
+          "nan"
+         ],
+         "percentiles": [
+          "5",
+          "10",
+          "25",
+          "50",
+          "75",
+          "90",
+          "95"
+         ],
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "23c19c64-ed42-488a-ac9d-03e9299103b1",
+         "computation": "percentile"
+        }
+       ]
+      },
+      {
+       "parameter_code": "00060",
+       "unit_of_measure": "ft^3/s",
+       "parent_time_series_id": "5b2c52e458e543b5966a59600b710e4a",
+       "parent_statistic_id": "00003",
+       "parent_statistic_name": "Mean",
+       "values": [
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "79.1",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "bb6276ba-36f0-4327-8d1d-d0445e96b530",
+         "computation": "maximum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "13.3",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "78e84ded-8761-402e-87f2-e8ff25e7ed44",
+         "computation": "minimum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "values": [
+          "nan",
+          "13.31",
+          "21.725",
+          "39.55",
+          "64.475",
+          "77.75",
+          "nan"
+         ],
+         "percentiles": [
+          "5",
+          "10",
+          "25",
+          "50",
+          "75",
+          "90",
+          "95"
+         ],
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "bd0c77c4-6ddc-4df1-8dcf-f88c98bb7ced",
+         "computation": "percentile"
+        }
+       ]
+      },
+      {
+       "parameter_code": "00060",
+       "unit_of_measure": "ft^3/s",
+       "parent_time_series_id": "744a188f9f69477b8e4bbacdf982964c",
+       "parent_statistic_id": "00001",
+       "parent_statistic_name": "Max",
+       "values": [
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "85.7",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "9197f6ef-bb9e-4d3a-a66c-8bb23036fde9",
+         "computation": "maximum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "value": "19.2",
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "825a2f18-0451-4e9a-a21c-20cee23da959",
+         "computation": "minimum"
+        },
+        {
+         "time_of_year": "12-28",
+         "time_of_year_type": "day_of_year",
+         "values": [
+          "nan",
+          "19.46",
+          "39.275",
+          "69.7",
+          "82.25",
+          "85.61",
+          "nan"
+         ],
+         "percentiles": [
+          "5",
+          "10",
+          "25",
+          "50",
+          "75",
+          "90",
+          "95"
+         ],
+         "sample_count": 10,
+         "approval_status": "approved",
+         "computation_id": "3ab3232a-f083-4f08-86ac-a109ade8bf13",
+         "computation": "percentile"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "next": null
+ }
+}

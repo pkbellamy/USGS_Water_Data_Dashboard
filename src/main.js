@@ -1,19 +1,23 @@
 import { loadSettings, saveSettings } from './api/storage.js';
-import { loadWatchlistData, addEntryToActiveList, removeEntry, isInActiveList } from './api/watchlist.js';
+import { loadWatchlistData, addEntryToActiveList, removeEntry, isInActiveList, watchlistSaveFailed } from './api/watchlist.js';
 import { fetchSiteTimeSeries, fetchPercentileStats } from './api/usgs.js';
-import { parseSeriesFromResponse } from './utils/parse.js';
-import { SERIES_COLORS, FETCH_TIMEOUT_MS, MAX_SERIES, getParamName, getParamUnit } from './constants.js';
+import { RequestError } from './api/request.js';
+import { toChartSeries, usableSeries } from './utils/parse.js';
+import { validReadings } from './utils/stats.js';
+import { SERIES_COLORS, MAX_SERIES, MAX_CHART_UNITS, getParamName, getParamUnit } from './constants.js';
 import { escapeHtml } from './utils/format.js';
+import { triggerDownload } from './utils/download.js';
+import { toDay, zoneLabel } from './utils/timezone.js';
 
-import { renderChart, updateChartOverlays, resetZoom, zoomIn, zoomOut } from './ui/chart.js';
+import { renderChart, updateChartOverlays, clearChartState, resetZoom, zoomIn, zoomOut } from './ui/chart.js';
 import {
     showError, showErrorHtml, displayStatistics, displaySiteInfo,
-    displayQualifierNotice, displayAdditionalParameters, initSiteInfoEvents,
+    displayQualifierNotice, initSiteInfoEvents,
 } from './ui/stats.js';
 import { openBrowseMap, closeBrowseMap, zoomBrowseMapToState, clearSavedMapState } from './ui/browseMap.js';
 import {
     initWatchlistDrawer, openWatchlistDrawer, closeWatchlistDrawer, refreshWatchlistDrawer,
-    updateWatchlistStar, showWatchlistStarFull,
+    updateWatchlistStar, showWatchlistStarMessage,
 } from './ui/watchlistDrawer.js';
 import {
     getComparisonSeries, clearComparisonSeries,
@@ -21,6 +25,7 @@ import {
 } from './ui/series.js';
 import {
     populateStates, setDefaultDates, detectAvailableParameters,
+    whenDetectionSettled, isDetecting, isUnknownSite,
     initializeEventListeners, loadSitesForState,
     updateSiteSelectFromViewport, clearViewportSiteSelect,
 } from './ui/controls.js';
@@ -35,20 +40,16 @@ import {
 // ── Global runtime state ──────────────────────────────────────────────────────
 let currentData           = null;  // Array of series | null
 let currentPercentileData = null;  // null | false | 'error' | Map<"MM-DD", {P10..P90}>
-let fetchController       = null;  // AbortController for in-flight requests
-let _multiMethodData      = null;  // { apiData, parameterCode, color, methods[] } when multiple measurement methods exist
+let fetchController       = null;  // AbortController for the load in flight; null when idle
+let _loadId               = 0;     // number of the latest load; results from older loads are ignored
+let _multiMethodData      = null;  // { response, methods: { index, label }[], activeIndex } when the site has several sensors
+let _fetchRequestId       = 0;     // number of the latest fetchData call; older calls still waiting on detection give up
 let _currentSiteLoc       = null;  // { lat, lon } of the most recently loaded gage, for map centering
 
 // ── Settings helpers ──────────────────────────────────────────────────────────
 
 function doSaveSettings() {
-    saveSettings({
-        siteNumber:    document.getElementById('siteNumber').value,
-        parameterCode: document.getElementById('parameterSelect').value,
-        startDate:     document.getElementById('startDate').value,
-        endDate:       document.getElementById('endDate').value,
-        seriesConfig:  getComparisonSeries().slice(),
-    });
+    saveSettings({ ..._getFormState(), seriesConfig: getComparisonSeries().slice() });
 }
 
 function _syncBackToMapBar() {
@@ -59,8 +60,9 @@ function _syncBackToMapBar() {
 
 function buildExportFilename(ext) {
     const s0    = currentData[0];
-    const start = s0.data[0].date.toISOString().slice(0, 10);
-    const end   = s0.data[s0.data.length - 1].date.toISOString().slice(0, 10);
+    const data  = validReadings(s0.data);
+    const start = toDay(data[0].date, s0.zone);
+    const end   = toDay(data[data.length - 1].date, s0.zone);
     const sfx   = currentData.length > 1 ? '_comparison' : '';
     return `usgs_${s0.siteCode}_${s0.parameterCode}_${start}_${end}${sfx}.${ext}`;
 }
@@ -73,22 +75,15 @@ function _chartOpts() {
     };
 }
 
-function triggerDownload(content, filename, mimeType) {
-    const url = URL.createObjectURL(new Blob([content], { type: mimeType }));
-    const a   = Object.assign(document.createElement('a'), { href: url, download: filename });
-    a.click();
-    URL.revokeObjectURL(url);
-}
-
 function exportCSV() {
     if (!currentData) return;
     const isMulti = currentData.length > 1;
-    const rows = ['series,site_number,site_name,parameter_code,parameter_name,datetime,value,unit,qualifiers'];
+    const rows = ['series,site_number,site_name,parameter_code,parameter_name,datetime_utc,value,unit,qualifiers'];
     currentData.forEach(s => {
         const seriesLabel = isMulti
             ? `"${(s.siteName + ' — ' + getParamName(s.parameterCode)).replace(/"/g, '""')}"`
             : `"${s.siteName.replace(/"/g, '""')}"`;
-        s.data.forEach(d => {
+        validReadings(s.data).forEach(d => {
             const dt    = d.date.toISOString().replace('T', ' ').slice(0, 19);
             const quals = (d.qualifiers || []).join(' ');
             rows.push(`${seriesLabel},${s.siteCode},"${s.siteName.replace(/"/g, '""')}",${s.parameterCode},"${getParamName(s.parameterCode).replace(/"/g, '""')}",${dt},${d.value},${getParamUnit(s.parameterCode)},${quals}`);
@@ -103,8 +98,8 @@ function exportJSON() {
     const toSeries = s => ({
         site:      { number: s.siteCode, name: s.siteName },
         parameter: { code: s.parameterCode, name: getParamName(s.parameterCode), unit: getParamUnit(s.parameterCode) },
-        timezone:  s.tzLabel || null,
-        records:   s.data.map(toRecord),
+        timezone:  [...new Set(validReadings(s.data).map(d => zoneLabel(d.date, s.zone)))].join('/'),
+        records:   validReadings(s.data).map(toRecord),
     });
     const payload = currentData.length > 1 ? currentData.map(toSeries) : toSeries(currentData[0]);
     triggerDownload(JSON.stringify(payload, null, 2), buildExportFilename('json'), 'application/json');
@@ -132,7 +127,7 @@ function _renderMethodNotice() {
         return `<button type="button" class="method-btn${active}" data-method-index="${m.index}">${escapeHtml(m.label)}</button>`;
     }).join(' ');
     noticeEl.className = 'info-notice';
-    noticeEl.innerHTML = `<strong>Multiple measurement methods available</strong><br>${btns}`;
+    noticeEl.innerHTML = `<strong>This site has several sensors for this parameter</strong><br>${btns}`;
     noticeEl.style.display = 'block';
 
     noticeEl.querySelectorAll('.method-btn').forEach(btn => {
@@ -140,20 +135,36 @@ function _renderMethodNotice() {
             const idx = parseInt(btn.dataset.methodIndex, 10);
             if (idx === _multiMethodData.activeIndex) return;
             _multiMethodData.activeIndex = idx;
-            const { apiData, parameterCode, color } = _multiMethodData;
-            try {
-                const parsed = parseSeriesFromResponse(apiData, parameterCode, color, idx);
-                currentData[0] = parsed;
-                renderChart(currentData, currentPercentileData, _chartOpts());
-                if (document.getElementById('showStats').checked) {
-                    displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
-                }
-            } catch (e) {
-                showError(`Could not switch method: ${e.message}`);
-            }
+            // Each sensor has its own history, so the previous one's percentiles do not apply
+            currentPercentileData = null;
+            currentData = [toChartSeries(_multiMethodData.response, SERIES_COLORS[0], idx)];
+            renderChart(currentData, currentPercentileData, _chartOpts());
+            _showStatistics();
+            displayQualifierNotice(currentData[0].data);
             _renderMethodNotice();
+            _loadPercentiles();
         });
     });
+}
+
+// ── Statistics of the series on the chart ─────────────────────────────────────
+
+/** Show the statistics panel for a single series, if the user wants it. */
+function _showStatistics() {
+    if (!document.getElementById('showStats').checked) return;
+    const { data, parameterCode, zone } = currentData[0];
+    displayStatistics(data, parameterCode, currentPercentileData, zone);
+}
+
+/** Fetch percentiles for the single series on the chart and add them once they arrive. */
+async function _loadPercentiles() {
+    const series = currentData[0];
+    const stats  = await fetchPercentileStats(series.siteCode, series.parameterCode, series.sensorId);
+    if (currentData?.[0] !== series) return;  // another gage or sensor has replaced it
+    currentPercentileData = stats ?? false;
+    _showStatistics();
+    // Incremental update: pass pctData so the chart gets the bands without a full rebuild
+    updateChartOverlays({ ..._chartOpts(), pctData: currentPercentileData });
 }
 
 // ── Main data fetch orchestrator ──────────────────────────────────────────────
@@ -175,6 +186,7 @@ function _getFormState() {
  */
 function _validateFetchInputs(siteNumber, parameterCode, startDate, endDate, series) {
     if (!siteNumber)    return 'Please select a stream gage or enter a site number.';
+    if (isUnknownSite(siteNumber)) return `USGS has no site ${siteNumber} with real-time data. Check the site number.`;
     if (!parameterCode) return 'Please select a parameter.';
     if (!startDate || !endDate) return 'Please select both start and end dates.';
     if (new Date(startDate) > new Date(endDate)) return 'Start date must be before end date.';
@@ -197,40 +209,57 @@ function _resetLoadingUI(panelIds) {
 }
 
 /**
- * Split Promise.allSettled results and parse each fulfilled response into a series.
- * Returns { parsedSeries, failedSeries } or null if a fatal "no data" error occurs
- * (error already shown to user; caller should return immediately on null).
+ * Turn Promise.allSettled results into parsed series. A comparison series that cannot
+ * be shown is reported in failedSeries and does not stop the others.
+ * Returns { parsedSeries, failedSeries: { idx, note }[] }, or null if the primary has no
+ * usable data (error already shown to user; caller should return immediately on null).
+ * Throws the first request error if nothing at all could be loaded.
  */
 function _parseFetchResults(settled, allRequests) {
-    const results = [], failedSeries = [];
-    settled.forEach((r, i) => {
-        if (r.status === 'fulfilled') results.push({ idx: i, data: r.value });
-        else failedSeries.push({ idx: i, reason: r.reason });
-    });
+    const loaded = [], failedSeries = [];
 
-    if (results.length === 0) throw new Error('All series failed to load.');
-
-    const parsedSeries = [];
-    for (const { idx, data } of results) {
+    for (const [idx, result] of settled.entries()) {
         const { siteNumber: sn, parameterCode: pc, colorIdx } = allRequests[idx];
+        const isPrimary = idx === 0;
 
-        if (!data.value?.timeSeries?.length) {
-            showErrorHtml(
-                `No data available for site ${escapeHtml(sn)} with parameter ${getParamName(pc)}.<br><br>` +
-                'Possible reasons: parameter not measured at this site, no data for the date range, or incorrect site number.'
-            );
-            return null;
+        if (result.status === 'rejected') {
+            failedSeries.push({ idx, note: result.reason.note ?? 'request failed' });
+            continue;
         }
 
-        let parsed;
+        const response = result.value;
+        if (response.series.length === 0) {
+            if (isPrimary) {
+                showErrorHtml(
+                    `No data available for site ${escapeHtml(sn)} with parameter ${escapeHtml(getParamName(pc))}.<br><br>` +
+                    'Possible reasons: parameter not measured at this site, no data for the date range, or incorrect site number.'
+                );
+                return null;
+            }
+            failedSeries.push({ idx, note: 'no data available' });
+            continue;
+        }
+
         try {
-            parsed = parseSeriesFromResponse(data, pc, SERIES_COLORS[colorIdx]);
+            loaded.push({ idx, parsed: toChartSeries(response, SERIES_COLORS[colorIdx]), response });
         } catch (e) {
-            showError(e.message);
-            return null;
+            if (isPrimary) {
+                showError(e.message);
+                return null;
+            }
+            failedSeries.push({ idx, note: e.message });
         }
-        parsedSeries.push({ parsed, apiData: data, isPrimary: idx === 0 });
     }
+
+    // Without a primary result, nothing loaded means at least one request was rejected
+    if (loaded.length === 0) throw settled.find(r => r.status === 'rejected').reason;
+
+    // A chart has two Y axes, so series in a third unit cannot be shown with the others
+    const unitOf       = s => getParamUnit(s.parsed.parameterCode);
+    const units        = [...new Set(loaded.map(unitOf))].slice(0, MAX_CHART_UNITS);
+    const parsedSeries = loaded.filter(s => units.includes(unitOf(s)));
+    loaded.filter(s => !units.includes(unitOf(s)))
+        .forEach(s => failedSeries.push({ idx: s.idx, note: `a chart can show only ${MAX_CHART_UNITS} units` }));
 
     return { parsedSeries, failedSeries };
 }
@@ -238,68 +267,53 @@ function _parseFetchResults(settled, allRequests) {
 /**
  * Render all UI panels after a successful fetch + parse.
  * Sets currentData as a side-effect.
+ * Labels come from the series that loaded, which may not include the requested primary.
  */
-function _renderLoadedData(parsedSeries, failedSeries, parameterCode, allRequests) {
-    currentData   = parsedSeries.map(s => s.parsed);
+function _renderLoadedData(parsedSeries, failedSeries, allRequests) {
+    currentData         = parsedSeries.map(s => s.parsed);
+    const parameterCode = currentData[0].parameterCode;
     const isMulti = currentData.length > 1;
 
     // Warn about partial failures (without aborting)
     if (failedSeries.length > 0) {
         const descs = failedSeries.map(f => {
             const req = allRequests[f.idx];
-            return `${escapeHtml(req.siteNumber)} / ${getParamName(req.parameterCode)}`;
+            return `${escapeHtml(req.siteNumber)} / ${escapeHtml(getParamName(req.parameterCode))} (${escapeHtml(f.note)})`;
         });
         const noticeEl = document.getElementById('multipleSeriesNotice');
         noticeEl.className = 'info-notice';
-        noticeEl.innerHTML = `<strong>Warning:</strong> Could not load: ${descs.join('; ')}. Displaying available series only.`;
+        noticeEl.innerHTML = `<strong>Warning:</strong> Not shown: ${descs.join('; ')}. Displaying available series only.`;
         noticeEl.style.display = 'block';
     }
 
     // Multiple-method notice (single-series only, no other failures shown)
     _multiMethodData = null;
     if (!isMulti && failedSeries.length === 0) {
-        const primaryApi        = parsedSeries[0].apiData;
-        const allMatchingSeries = primaryApi.value.timeSeries.filter(
-            ts => ts.variable.variableCode[0].value === parameterCode
-        );
-        if (allMatchingSeries.length > 1) {
-            const methods = allMatchingSeries.map((ts, j) => {
-                const method = ts.values[0]?.method?.[0]?.methodDescription?.trim();
-                return { label: method || ts.variable.variableName, index: j };
-            });
-            _multiMethodData = { apiData: primaryApi, parameterCode, color: SERIES_COLORS[0], methods, activeIndex: 0 };
+        const { response } = parsedSeries[0];
+        const methods      = usableSeries(response);
+        if (methods.length > 1) {
+            _multiMethodData = { response, methods, activeIndex: 0 };
             _renderMethodNotice();
         }
     }
 
-    // Site info (primary series)
-    const primaryTs = parsedSeries[0].apiData.value.timeSeries.find(
-        ts => ts.variable.variableCode[0].value === parameterCode
-    );
-    if (primaryTs) {
-        displaySiteInfo(primaryTs.sourceInfo);
-        const geo = primaryTs.sourceInfo.geoLocation?.geogLocation;
-        if (geo?.latitude && geo?.longitude) {
-            _currentSiteLoc = { lat: geo.latitude, lon: geo.longitude };
-            _syncBackToMapBar();
-        }
+    // Site info (first loaded series)
+    const { site } = parsedSeries[0].response;
+    displaySiteInfo(site);
+    if (site.lat && site.lon) {
+        _currentSiteLoc = { lat: site.lat, lon: site.lon };
+        _syncBackToMapBar();
     }
 
     displayQualifierNotice(currentData[0].data);
 
-    if (!isMulti && document.getElementById('showStats').checked) {
-        displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
-    } else if (isMulti) {
+    if (!isMulti) {
+        _showStatistics();
+    } else {
         document.getElementById('statsPanel').style.display = 'none';
     }
 
     renderChart(currentData, currentPercentileData, _chartOpts());
-
-    if (!isMulti) {
-        displayAdditionalParameters(parsedSeries[0].apiData, parameterCode);
-    } else {
-        document.getElementById('additionalParams').style.display = 'none';
-    }
 
     document.getElementById('chartTitle').textContent = isMulti
         ? 'Comparison'
@@ -319,8 +333,27 @@ function _renderLoadedData(parsedSeries, failedSeries, parameterCode, allRequest
     doSaveSettings();
 }
 
+/**
+ * Wait for any parameter detection in flight, so a load never reads a half-built
+ * dropdown. Typing a site number and clicking Load Data starts one via the blur event.
+ * @returns {Promise<boolean>} false if a newer fetchData call has taken over
+ */
+async function _waitForDetection() {
+    const requestId = ++_fetchRequestId;
+    const fetchBtn  = document.getElementById('fetchData');
+    if (isDetecting()) {
+        fetchBtn.textContent = 'Waiting for parameters…';
+        await whenDetectionSettled();
+        if (requestId !== _fetchRequestId) return false;
+    }
+    fetchBtn.textContent = 'Load Data';
+    return true;
+}
+
 async function fetchData() {
-    pruneEmptySeriesRows();
+    if (!await _waitForDetection()) return;
+
+    pruneEmptySeriesRows(doSaveSettings);
 
     const { siteNumber, parameterCode, startDate, endDate } = _getFormState();
     const series = getComparisonSeries();
@@ -328,19 +361,27 @@ async function fetchData() {
     const validationError = _validateFetchInputs(siteNumber, parameterCode, startDate, endDate, series);
     if (validationError) { showError(validationError); return; }
 
+    // Keep the gage in the site number box: closing the map empties the list it came from
+    document.getElementById('siteNumber').value = siteNumber;
     closeBrowseMap();
     clearViewportSiteSelect();
+
+    // Drop everything about the previous gage, so nothing of it can appear beside
+    // this load's results or error
+    const loadId = ++_loadId;
+    currentData           = null;
     currentPercentileData = null;
+    _multiMethodData      = null;
+    clearChartState();
 
     if (fetchController) fetchController.abort();
-    fetchController = new AbortController();
-    let fetchTimedOut = false;
-    const tid = setTimeout(() => { fetchTimedOut = true; fetchController.abort(); }, FETCH_TIMEOUT_MS);
+    const controller = new AbortController();
+    fetchController  = controller;
 
     const fetchBtn = document.getElementById('fetchData');
     fetchBtn.disabled = true;
 
-    _resetLoadingUI(['siteInfo', 'statsPanel', 'legend', 'additionalParams',
+    _resetLoadingUI(['siteInfo', 'statsPanel', 'legend',
                      'zoomControls', 'multipleSeriesNotice', 'qualifierNotice']);
 
     try {
@@ -351,57 +392,27 @@ async function fetchData() {
 
         const settled = await Promise.allSettled(
             allRequests.map(req =>
-                fetchSiteTimeSeries(req.siteNumber, req.parameterCode, startDate, endDate, fetchController.signal))
+                fetchSiteTimeSeries(req.siteNumber, req.parameterCode, startDate, endDate, controller.signal))
         );
+        if (loadId !== _loadId) return;  // a newer load has taken over
 
         const parseResult = _parseFetchResults(settled, allRequests);
         if (!parseResult) return;  // fatal error already shown
 
         const { parsedSeries, failedSeries } = parseResult;
-        _renderLoadedData(parsedSeries, failedSeries, parameterCode, allRequests);
-        const isMulti = currentData.length > 1;
-
-        // A2: Fetch percentile stats asynchronously (single-series only)
-        if (!isMulti) {
-            const siteCode  = currentData[0].siteCode;
-            const paramCode = currentData[0].parameterCode;
-            const snapKey   = `${siteCode}|${paramCode}`;
-            fetchPercentileStats(siteCode, paramCode).then(stats => {
-                // Bail if the user has navigated to a different site or parameter
-                if (!currentData || currentData.length > 1) return;
-                if (`${currentData[0].siteCode}|${currentData[0].parameterCode}` !== snapKey) return;
-                currentPercentileData = stats ?? false;
-                if (document.getElementById('showStats').checked) {
-                    displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
-                }
-                // Use incremental update: pass pctData so _chartState gets the new
-                // percentile info and band data without a full SVG rebuild
-                updateChartOverlays({ ..._chartOpts(), pctData: currentPercentileData });
-            });
-        }
+        _renderLoadedData(parsedSeries, failedSeries, allRequests);
+        // Percentiles are not awaited, so a slow answer never holds up the chart
+        if (currentData.length === 1) _loadPercentiles();
 
     } catch (error) {
-        if (error.name === 'AbortError') {
-            if (fetchTimedOut) {
-                showError('Request timed out after 30 seconds. Try a smaller date range or check your connection.');
-                appendRetryBtn();
-            }
-            // Otherwise aborted because a newer fetch started — stay silent.
-            return;
-        }
-
-        let msg = 'Failed to fetch data from USGS. ';
-        if (error.message.includes('Failed to fetch') || error.message.includes('NetworkError')) {
-            msg += 'Check your internet connection.';
-        } else {
-            msg += escapeHtml(error.message);
-        }
-        showErrorHtml(msg);
+        showError(error instanceof RequestError ? error.message : `Could not show the data. ${error.message}`);
         appendRetryBtn();
 
     } finally {
-        clearTimeout(tid);
-        fetchBtn.disabled = false;
+        if (loadId === _loadId) {
+            fetchController   = null;
+            fetchBtn.disabled = false;
+        }
     }
 }
 
@@ -457,12 +468,8 @@ async function onWatchlistLoad(siteId, paramCd) {
     document.getElementById('siteSelect').value   = '';
     document.getElementById('siteSelect').disabled = true;
     doSaveSettings();
-    await detectAvailableParameters(siteId);
-    const sel = document.getElementById('parameterSelect');
-    if (sel.querySelector(`option[value="${CSS.escape(paramCd)}"]`)) sel.value = paramCd;
-    // If detection failed, the select is left disabled/blank until its own fallback
-    // timer fires — don't fetch with an empty parameter code in the meantime.
-    if (sel.value) fetchData();
+    await detectAvailableParameters(siteId, paramCd);
+    fetchData();
 }
 
 /**
@@ -471,7 +478,8 @@ async function onWatchlistLoad(siteId, paramCd) {
  */
 function onWatchlistCompare(siteId, paramCd) {
     closeWatchlistDrawer();
-    if (!currentData) {
+    // currentData is also null while a load is running; that load's primary still counts
+    if (!currentData && !fetchController) {
         onWatchlistLoad(siteId, paramCd);
         return;
     }
@@ -488,7 +496,7 @@ function onWatchlistCompare(siteId, paramCd) {
 /** Called when the user picks a state from the in-map state dropdown. */
 function onMapStateSelect(stateCode) {
     document.getElementById('stateSelect').value = stateCode;
-    loadSitesForState();
+    loadSitesForState({ syncMap: false });
 }
 
 /** Called on each moveend with gages visible in the current viewport. */
@@ -543,7 +551,7 @@ function initMainPanelEvents() {
         if (!currentData) return;
         const isMulti = currentData.length > 1;
         if (document.getElementById('showStats').checked && !isMulti) {
-            displayStatistics(currentData[0].data, currentData[0].parameterCode, currentPercentileData);
+            _showStatistics();
         } else {
             document.getElementById('statsPanel').style.display = 'none';
         }
@@ -568,6 +576,10 @@ function initMainPanelEvents() {
             const list  = data.lists.find(l => l.id === data.activeListId);
             const entry = list?.entries.find(en => en.siteId === siteId && en.paramCd === paramCd);
             if (entry) removeEntry(list.id, entry.id);
+            if (watchlistSaveFailed()) {
+                showWatchlistStarMessage('Not saved');
+                return;
+            }
         } else {
             // Add to active list
             const { result } = addEntryToActiveList({
@@ -576,9 +588,8 @@ function initMainPanelEvents() {
                 paramCd,
                 paramLabel: getParamName(paramCd),
             });
-            // If the list is full, give brief visual feedback on the star button
-            if (result === 'max_entries') {
-                showWatchlistStarFull();
+            if (result === 'max_entries' || result === 'save_failed') {
+                showWatchlistStarMessage(result === 'max_entries' ? 'Full' : 'Not saved');
                 return;
             }
         }
@@ -590,7 +601,18 @@ function initMainPanelEvents() {
 
 // ── App initialization ────────────────────────────────────────────────────────
 
-async function init() {
+/** List the saved site's parameters and select the saved one. */
+async function _restoreParameter(siteNumber, parameterCode) {
+    await detectAvailableParameters(siteNumber, parameterCode);
+    if (!parameterCode || isDetecting()) return;  // nothing saved, or the user has picked another gage
+    const { siteNumber: currentSite, parameterCode: currentParam } = _getFormState();
+    if (currentSite !== siteNumber || currentParam !== parameterCode) return;
+    const notice = document.getElementById('paramRestoreNotice');
+    notice.textContent   = `Restored: ${getParamName(parameterCode)}`;
+    notice.style.display = 'block';
+}
+
+function init() {
     initSidebarResize();
     initSidebarCollapse();
     populateStates();
@@ -624,19 +646,8 @@ async function init() {
             refreshAddSeriesBtn();
         }
 
-        // Detect params, then restore the saved parameter selection
-        await detectAvailableParameters(saved.siteNumber);
-
-        if (saved.parameterCode) {
-            const sel = document.getElementById('parameterSelect');
-            if (sel.querySelector(`option[value="${saved.parameterCode}"]`)) {
-                sel.value = saved.parameterCode;
-                const notice = document.getElementById('paramRestoreNotice');
-                notice.textContent  = `Restored: ${getParamName(saved.parameterCode)}`;
-                notice.style.display = 'block';
-            }
-        }
-
+        // Not awaited: a slow or failed lookup must not hold up the map
+        _restoreParameter(saved.siteNumber, saved.parameterCode);
     }
 
     // Open the browse map as the default landing view

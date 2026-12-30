@@ -9,8 +9,14 @@ import {
     setActiveList,
     removeEntry,
     reorderEntries,
+    watchlistSaveFailed,
+    getWatchlistBackup,
+    discardWatchlistBackup,
+    exportWatchlists,
+    importWatchlists,
 } from '../api/watchlist.js';
 import { escapeHtml } from '../utils/format.js';
+import { triggerDownload } from '../utils/download.js';
 
 // ── Module state ───────────────────────────────────────────────────────────────
 let _onLoad    = null;  // (siteId, paramCd) → void
@@ -20,8 +26,11 @@ let _onCompare = null;  // (siteId, paramCd) → void
 let _dragSrcIndex = null;   // entry index being dragged
 let _dragListId   = null;   // list the drag originated from
 
-// Pending "list is full" feedback timer on #watchlistStar (see showWatchlistStarFull)
+// Pending feedback timer on #watchlistStar (see showWatchlistStarMessage)
 let _starFeedbackTimer = null;
+
+// Result of the latest import, shown until the drawer changes again
+let _importMessage = '';
 
 // ── Public API ─────────────────────────────────────────────────────────────────
 
@@ -72,6 +81,33 @@ export function initWatchlistDrawer({ onLoad, onCompare }) {
     body.addEventListener('change', e => {
         if (e.target.id === 'watchlistListSelect') {
             setActiveList(e.target.value);
+            refreshWatchlistDrawer();
+        }
+    });
+
+    document.getElementById('watchlistExport').addEventListener('click', () => {
+        const day = new Date().toLocaleDateString('en-CA');  // YYYY-MM-DD, local
+        triggerDownload(exportWatchlists(), `usgs_watchlists_${day}.json`, 'application/json');
+    });
+
+    const fileInput = document.getElementById('watchlistImportFile');
+    document.getElementById('watchlistImport').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', async () => {
+        const [file] = fileInput.files;
+        if (!file) return;
+        const text = await file.text().catch(() => '');
+        fileInput.value = '';  // so the same file can be chosen again
+        _importMessage = _describeImport(importWatchlists(text));
+        _render();
+    });
+
+    document.getElementById('watchlistNotice').addEventListener('click', e => {
+        const { action } = e.target.dataset;
+        if (action === 'download-backup') {
+            triggerDownload(JSON.stringify(getWatchlistBackup(), null, 2), 'usgs_watchlists_damaged.json', 'application/json');
+        } else if (action === 'discard-backup') {
+            if (!window.confirm('Delete the copy of the damaged data? This cannot be undone.')) return;
+            discardWatchlistBackup();
             refreshWatchlistDrawer();
         }
     });
@@ -177,6 +213,11 @@ export function closeWatchlistDrawer() {
 
 /** Re-render the full drawer body from the current watchlist state. */
 export function refreshWatchlistDrawer() {
+    _importMessage = '';
+    _render();
+}
+
+function _render() {
     const body = document.getElementById('watchlistDrawerBody');
     if (!body) return;
 
@@ -184,7 +225,15 @@ export function refreshWatchlistDrawer() {
     const activeList = data.lists.find(l => l.id === data.activeListId) ?? null;
 
     body.innerHTML = _renderListBar(data, activeList) + _renderEntries(data, activeList);
+    document.getElementById('watchlistNotice').innerHTML = _renderNotice();
+    document.getElementById('watchlistExport').disabled  = data.lists.length === 0;
     _syncBadge();
+
+    // The change may have added or removed the gage on the chart. Not while the star shows a message.
+    const star = document.getElementById('watchlistStar');
+    if (star && !star.hidden && _starFeedbackTimer === null) {
+        updateWatchlistStar(star.dataset.siteId, star.dataset.paramCd);
+    }
 }
 
 /**
@@ -196,7 +245,7 @@ export function refreshWatchlistDrawer() {
 export function updateWatchlistStar(siteId, paramCd) {
     const btn = document.getElementById('watchlistStar');
     if (!btn) return;
-    // A pending "list is full" feedback timer refers to whatever site was showing
+    // A pending feedback timer refers to whatever site was showing
     // when it was scheduled — cancel it so it can't stomp this (possibly different) state.
     if (_starFeedbackTimer !== null) {
         clearTimeout(_starFeedbackTimer);
@@ -213,24 +262,49 @@ export function updateWatchlistStar(siteId, paramCd) {
 }
 
 /**
- * Briefly show "Full" on the watchlist star and disable it, then restore normal
- * state after 2s. Superseded by any updateWatchlistStar() call in the meantime
- * (e.g. the user loads a different site), which cancels this timer.
+ * Briefly show a message such as "Full" on the watchlist star and disable it, then
+ * restore normal state after 2s. Superseded by any updateWatchlistStar() call in the
+ * meantime (e.g. the user loads a different site), which cancels this timer.
  */
-export function showWatchlistStarFull() {
+export function showWatchlistStarMessage(message) {
     const btn = document.getElementById('watchlistStar');
     if (!btn) return;
     if (_starFeedbackTimer !== null) clearTimeout(_starFeedbackTimer);
-    btn.textContent = 'Full';
+    btn.textContent = message;
     btn.disabled = true;
-    _starFeedbackTimer = setTimeout(() => {
-        _starFeedbackTimer = null;
-        btn.textContent = '☆';
-        btn.disabled = false;
-    }, 2000);
+    _starFeedbackTimer = setTimeout(() => updateWatchlistStar(btn.dataset.siteId, btn.dataset.paramCd), 2000);
 }
 
 // ── Rendering helpers ─────────────────────────────────────────────────────────
+
+/** Messages above the lists: a failed save, damaged data, the result of an import. */
+function _renderNotice() {
+    const notices = [];
+    if (_importMessage) notices.push(escapeHtml(_importMessage));
+    if (watchlistSaveFailed()) {
+        notices.push('The last change was not saved. Your browser\'s storage may be full or turned off.');
+    }
+    if (getWatchlistBackup().length > 0) {
+        notices.push(`Some saved gages were damaged and could not be shown. A copy of the original data was kept.<br>
+            <button type="button" data-action="download-backup">Download copy</button>
+            <button type="button" data-action="discard-backup">Delete copy</button>`);
+    }
+    return notices.map(n => `<p>${n}</p>`).join('');
+}
+
+const _count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+/** Put the result of importWatchlists into words. */
+function _describeImport({ error, lists, entries, noRoom, damaged }) {
+    if (error === 'unreadable')  return 'This file is not a watchlist export. Nothing was imported.';
+    if (error === 'save_failed') return 'Nothing was imported.';
+    const parts = [lists + entries === 0
+        ? 'Nothing new was added.'
+        : `Added ${_count(entries, 'gage')} and ${_count(lists, 'list')}.`];
+    if (noRoom)  parts.push(`${_count(noRoom, 'gage')} did not fit: a list holds ${MAX_LIST_ENTRIES}.`);
+    if (damaged) parts.push('Some of the file could not be read and was skipped.');
+    return parts.join(' ');
+}
 
 /** Render the list management bar (selector + rename + delete + new). */
 function _renderListBar(data, activeList) {

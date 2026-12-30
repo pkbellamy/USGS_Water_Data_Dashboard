@@ -27,13 +27,15 @@ function buildParamOptions(selectedCode) {
 
 /**
  * Remove any comparison series rows where the site number is empty.
- * Called before fetchData() to keep the UI tidy.
+ * Called before fetchData() so blank rows never block a load. Skips the "Remove?"
+ * confirmation, which is only for the user's own clicks.
+ * @param {Function} onSaveSettings — called after each removal
  */
-export function pruneEmptySeriesRows() {
+export function pruneEmptySeriesRows(onSaveSettings) {
     const container = document.getElementById('comparisonSeriesContainer');
     container.querySelectorAll('.comparison-series-row').forEach(row => {
         const input = row.querySelector('.series-site-input');
-        if (!input?.value.trim()) row.querySelector('.remove-series-btn').click();
+        if (!input?.value.trim()) removeComparisonSeriesRow(row, onSaveSettings);
     });
 }
 

@@ -1,6 +1,7 @@
-import { QUALIFIER_CODES, USGS_MISSING, OSM_BASE_URL, getParamName, getParamUnit } from '../constants.js';
-import { calculateTrend, classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
-import { escapeHtml, formatRelativeTime, toMonthDay } from '../utils/format.js';
+import { QUALIFIER_CODES, OSM_BASE_URL, CONDITION_COLORS, getParamName, getParamUnit } from '../constants.js';
+import { calculateTrend, validReadings, classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
+import { escapeHtml, formatRelativeTime } from '../utils/format.js';
+import { toMonthDay } from '../utils/timezone.js';
 import { openMiniMap, closeMiniMap, resetMap } from './map.js';
 
 /** Render a plain-text error message into the chart container (HTML-escapes the text). */
@@ -18,13 +19,15 @@ export function showErrorHtml(htmlString) {
 /**
  * Compute summary statistics for a single data series.
  * Pure function — no DOM access.
- * @param {Array<{date: Date, value: number}>} data
+ * @param {Array<{date: Date, value: number|null}>} readings — missing readings are ignored
  * @param {string} paramCode
  * @param {import('../api/usgs.js').PercentileData} pctData
+ * @param {object} [zone] — the gage's time zone, which decides the day to compare with
  * @returns {{ mean: number, min: number, max: number, median: number,
  *             unit: string, trend: object, relTime: string, conditionKey: string|null }}
  */
-export function computeSeriesStats(data, paramCode, pctData) {
+export function computeSeriesStats(readings, paramCode, pctData, zone) {
+    const data   = validReadings(readings);
     const values = data.map(d => d.value);
     const n      = values.length;
     let sum = 0, minVal = values[0], maxVal = values[0];
@@ -48,7 +51,7 @@ export function computeSeriesStats(data, paramCode, pctData) {
 
     let conditionKey = null;
     if (pctData && pctData !== 'error' && pctData !== false && lastPoint) {
-        const pct = pctData.get(toMonthDay(lastPoint.date));
+        const pct = pctData.get(toMonthDay(lastPoint.date, zone));
         conditionKey = classifyCondition(lastPoint.value, pct);
     }
 
@@ -60,10 +63,11 @@ export function computeSeriesStats(data, paramCode, pctData) {
  * @param {Array<{date: Date, value: number}>} data
  * @param {string}         paramCode            — USGS parameter code
  * @param {import('../api/usgs.js').PercentileData} currentPercentileData
+ * @param {object} [zone] — the gage's time zone
  */
-export function displayStatistics(data, paramCode, currentPercentileData) {
+export function displayStatistics(data, paramCode, currentPercentileData, zone) {
     const { mean, min, max, median, unit, trend, relTime, conditionKey }
-        = computeSeriesStats(data, paramCode, currentPercentileData);
+        = computeSeriesStats(data, paramCode, currentPercentileData, zone);
 
     let conditionHTML = '';
     if (currentPercentileData === 'error') {
@@ -79,11 +83,12 @@ export function displayStatistics(data, paramCode, currentPercentileData) {
                 <div class="stat-value" style="font-size:0.7em;color:#999;">No historical<br>data available</div>
             </div>`;
     } else if (conditionKey) {
-        const { label, css } = CONDITION_DISPLAY[conditionKey];
+        const { label } = CONDITION_DISPLAY[conditionKey];
+        const { fill, border } = CONDITION_COLORS[conditionKey];
         conditionHTML = `
             <div class="stat-box">
                 <div class="stat-label">Condition</div>
-                <div class="stat-value stat-condition ${css}">${label}</div>
+                <div class="stat-value stat-condition"><span class="stat-condition-dot" style="background:${fill};border-color:${border};"></span>${label}</div>
             </div>`;
     }
 
@@ -123,37 +128,31 @@ export function displayStatistics(data, paramCode, currentPercentileData) {
 
 /**
  * Render the site information panel and inject the mini-map UI.
- * @param {object} siteInfo — USGS sourceInfo object from the API response
+ * @param {import('../api/usgs.js').Site} site
  */
-export function displaySiteInfo(siteInfo) {
+export function displaySiteInfo({ code, name, lat, lon, county, huc }) {
     const panel = document.getElementById('siteInfo');
     const grid  = document.getElementById('siteInfoGrid');
 
-    const county = siteInfo.siteProperty?.find(p => p.name === 'countyCd')?.value || 'N/A';
-    const huc    = siteInfo.siteProperty?.find(p => p.name === 'hucCd')?.value    || 'N/A';
-
     grid.innerHTML = [
-        ['Site Number', siteInfo.siteCode[0].value],
-        ['Site Name',   siteInfo.siteName],
-        ['Latitude',    siteInfo.geoLocation.geogLocation.latitude.toFixed(6)],
-        ['Longitude',   siteInfo.geoLocation.geogLocation.longitude.toFixed(6)],
-        ['County',      county],
-        ['HUC',         huc],
+        ['Site Number', code],
+        ['Site Name',   name],
+        ['Latitude',    Number.isFinite(lat) ? lat.toFixed(6) : 'N/A'],
+        ['Longitude',   Number.isFinite(lon) ? lon.toFixed(6) : 'N/A'],
+        ['County',      county || 'N/A'],
+        ['HUC',         huc || 'N/A'],
     ].map(([label, value]) => `
         <div class="info-item">
             <div class="info-label">${label}</div>
             <div class="info-value">${escapeHtml(String(value))}</div>
         </div>`).join('');
 
-    const lat = siteInfo.geoLocation.geogLocation.latitude;
-    const lon = siteInfo.geoLocation.geogLocation.longitude;
-
     // Reset any previous map instance and remove old map UI
     resetMap();
     panel.querySelector('.map-links-row')?.remove();
     panel.querySelector('.mini-map-popover')?.remove();
 
-    grid.insertAdjacentHTML('afterend', `
+    if (Number.isFinite(lat) && Number.isFinite(lon)) grid.insertAdjacentHTML('afterend', `
         <div class="map-links-row">
             <a class="map-link"
                href="${OSM_BASE_URL}?mlat=${lat}&mlon=${lon}&zoom=13"
@@ -204,42 +203,4 @@ export function initSiteInfoEvents() {
             closeMiniMap();
         }
     });
-}
-
-/**
- * Render the additional parameters panel with latest values from the raw API response.
- * @param {object} apiData         — full USGS IV API JSON response
- * @param {string} primaryParamCode — code to exclude from the panel
- */
-export function displayAdditionalParameters(apiData, primaryParamCode) {
-    const params = {};
-    apiData.value.timeSeries.forEach(ts => {
-        const code = ts.variable.variableCode[0].value;
-        if (code === primaryParamCode) return;
-
-        const values     = ts.values?.[0]?.value ?? [];
-        const latest     = values[values.length - 1];
-        const latestVal  = latest ? parseFloat(latest.value) : NaN;
-
-        if (!isNaN(latestVal) && latestVal !== USGS_MISSING) {
-            params[code] = {
-                name:  ts.variable.variableName,
-                value: latestVal.toFixed(2),
-                unit:  ts.variable.unit.unitCode,
-            };
-        }
-    });
-
-    if (Object.keys(params).length === 0) return;
-
-    const grid  = document.getElementById('paramGrid');
-    const panel = document.getElementById('additionalParams');
-
-    grid.innerHTML = Object.entries(params).map(([, info]) => `
-        <div class="param-item" title="${escapeHtml(info.name)}">
-            <div class="param-name">${escapeHtml(info.name)}</div>
-            <div class="param-value">${info.value} ${escapeHtml(info.unit)}</div>
-        </div>`).join('');
-
-    panel.style.display = 'block';
 }

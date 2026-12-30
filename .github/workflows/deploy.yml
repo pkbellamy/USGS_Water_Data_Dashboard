@@ -3,6 +3,8 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '17 9 * * *'   # daily map files; early morning in the US
   workflow_dispatch:
 
 permissions:
@@ -15,18 +17,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
   build:
+    needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
       - run: npm run build
-      - uses: actions/upload-pages-artifact@v3
+      # A deployment replaces the whole site, so the live files are always carried over first.
+      # Only the daily and manual runs ask USGS for new ones.
+      - name: Daily map files
+        run: |
+          node scripts/build-daily-files.js dist/daily \
+            --reuse-from "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/" $REUSE_ONLY
+        env:
+          REUSE_ONLY: ${{ github.event_name == 'push' && '--reuse-only' || '' }}
+          USGS_API_KEY: ${{ github.event_name != 'push' && secrets.USGS_API_KEY || '' }}
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: dist
 
@@ -38,4 +55,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

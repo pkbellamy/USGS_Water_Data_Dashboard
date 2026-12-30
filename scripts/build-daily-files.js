@@ -1,0 +1,140 @@
+// Writes one file per state with its gages and the next days' streamflow percentiles, for
+// the browse map. See src/api/dailyFile.js for the format. Run by .github/workflows/deploy.yml.
+//
+//   node scripts/build-daily-files.js <folder> [--reuse-from <site URL>] [--reuse-only] [--states DE,RI]
+//
+// --reuse-from downloads the files that are live now, so that a state that fails keeps its
+// last good file. --reuse-only stops after that, for deployments that are not the daily run.
+// The API key is read from USGS_API_KEY. Without one, only a state or two fit in the hourly
+// limit, so on GitHub the script then only reuses files.
+
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { STATE_FIPS } from '../src/constants.js';
+import { listGages } from '../src/api/usgs.js';
+import { fetchSeries, sensorIdsOf } from '../src/api/series.js';
+import { fetchPercentiles, packPercentiles } from '../src/api/percentiles.js';
+import { chunk, mapLimit } from '../src/api/waterdata.js';
+
+const DISCHARGE   = '00060';
+const GAGE_HEIGHT = '00065';
+const DAYS_AHEAD  = 7;      // so that a few late or failed runs do no harm
+const MIN_SHARE   = 0.8;    // a file that lost more than a fifth of its gages is not trusted
+
+/** Days to cover, starting yesterday because the day changes later in the west than in UTC. */
+export function daysToCover(now) {
+    return Array.from({ length: DAYS_AHEAD + 2 }, (_, i) =>
+        new Date(now.getTime() + (i - 1) * 86_400_000).toISOString().slice(5, 10));
+}
+
+/** Split days into ranges that do not cross the new year, which USGS answers with nothing. */
+export function dayRanges(days) {
+    const newYear = days.indexOf('01-01');
+    const parts   = newYear > 0 ? [days.slice(0, newYear), days.slice(newYear)] : [days];
+    return parts.map(part => ({ from: part[0], to: part.at(-1) }));
+}
+
+/** @returns {Promise<import('../src/api/dailyFile.js').DailyFile>} rejects if any request fails */
+export async function buildState(state, now, options) {
+    const gages  = await listGages(state, options);
+    const series = new Map((await mapLimit(chunk(gages.map(g => g.id), 100), 2,
+        ids => fetchSeries(ids, {}, options))).flatMap(found => [...found]));
+
+    const sensors = {}, flowSensors = new Map();
+    for (const [siteId, site] of series) {
+        for (const code of [DISCHARGE, GAGE_HEIGHT]) {
+            const ids = sensorIdsOf(site, code);
+            if (ids.length > 1) (sensors[siteId] ??= {})[code] = ids;
+            if (ids.length > 0 && code === DISCHARGE) flowSensors.set(siteId, ids);
+        }
+    }
+
+    const days = daysToCover(now), merged = new Map();
+    for (const range of dayRanges(days)) {
+        const found = await fetchPercentiles(flowSensors, { parameterCode: DISCHARGE, ...range }, { series, ...options });
+        for (const [siteId, list] of found) {
+            const known = merged.get(siteId) ?? [];
+            for (const { sensorId, days: more } of list) {
+                const same = known.find(k => k.sensorId === sensorId);
+                if (same) more.forEach((value, day) => same.days.set(day, value));
+                else known.push({ sensorId, days: more });
+            }
+            merged.set(siteId, known);
+        }
+    }
+
+    return {
+        generated: now.toISOString(), gages, sensors, days,
+        percentiles: Object.fromEntries([...merged].map(([siteId, list]) => [siteId, packPercentiles(list)])),
+    };
+}
+
+/** Why a new file must not replace the old one, or null if it may. */
+export function problemWith(file, previous) {
+    const count = f => [f.gages.length, Object.keys(f.percentiles).length];
+    const [gages, rated] = count(file);
+    if (gages === 0) return 'no gages';
+    if (!previous) return null;
+    const [oldGages, oldRated] = count(previous);
+    if (gages < oldGages * MIN_SHARE) return `only ${gages} gages, was ${oldGages}`;
+    if (rated < oldRated * MIN_SHARE) return `only ${rated} gages with percentiles, was ${oldRated}`;
+    return null;
+}
+
+async function _reuse(folder, siteUrl, states) {
+    let reused = 0;
+    await mapLimit(states, 6, async state => {
+        try {
+            const response = await fetch(new URL(`daily/${state}.json`, siteUrl), { signal: AbortSignal.timeout(30_000) });
+            if (!response.ok) return;
+            const text = await response.text();
+            if (!JSON.parse(text).gages?.length) return;
+            await writeFile(join(folder, `${state}.json`), text);
+            reused++;
+        } catch { /* nothing to reuse for this state */ }
+    });
+    console.log(`Reused ${reused} of ${states.length} live files.`);
+}
+
+async function main(args) {
+    const folder = args[0];
+    const valueOf = flag => (args.includes(flag) ? args[args.indexOf(flag) + 1] : null);
+    if (!folder || folder.startsWith('--')) throw new Error('Name the folder to write to.');
+    const states = valueOf('--states')?.split(',') ?? Object.keys(STATE_FIPS);
+
+    await mkdir(folder, { recursive: true });
+    if (valueOf('--reuse-from')) await _reuse(folder, valueOf('--reuse-from'), states);
+    if (args.includes('--reuse-only')) return;
+
+    const key     = process.env.USGS_API_KEY;
+    const options = key ? { headers: { 'X-Api-Key': key } } : {};
+    if (!key && process.env.CI) {
+        console.log('::warning::USGS_API_KEY is not set, so the daily files were not updated.');
+        return;
+    }
+
+    const now = new Date(), failed = [];
+    for (const state of states) {   // one at a time, to go easy on USGS
+        const path = join(folder, `${state}.json`);
+        try {
+            const previous = await readFile(path, 'utf8').then(JSON.parse, () => null);
+            const file     = await buildState(state, now, options);
+            const problem  = problemWith(file, previous);
+            if (problem) throw new Error(problem);
+            await writeFile(path, JSON.stringify(file));
+            console.log(`${state}: ${file.gages.length} gages, ${Object.keys(file.percentiles).length} with percentiles`);
+        } catch (error) {
+            failed.push(state);
+            console.log(`::warning::${state} kept its previous file, if any: ${error.message}`);
+            if (error.kind === 'rate-limit' || error.kind === 'denied') {
+                failed.push(...states.slice(states.indexOf(state) + 1));
+                break;   // the remaining states would fail too
+            }
+        }
+    }
+    // Files that did succeed are still published, so this does not fail the deployment
+    if (failed.length) console.log(`::warning::Not updated: ${failed.join(', ')}`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.argv.slice(2));

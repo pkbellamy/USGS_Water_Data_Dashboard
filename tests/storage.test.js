@@ -55,6 +55,18 @@ describe('loadSettings', () => {
     });
 });
 
+describe('loadSettings with damaged values', () => {
+    it('drops them and keeps the rest', () => {
+        ls.setItem('usgs_dashboard_settings', JSON.stringify({
+            siteNumber: '1', parameterCode: 'constructor', startDate: 'soon', endDate: '2026-01-02',
+            seriesConfig: [null, { siteNumber: 3, paramCode: '00060' }, { siteNumber: '2', paramCode: '00065' }],
+        }));
+        expect(loadSettings()).toEqual({
+            siteNumber: '1', endDate: '2026-01-02', seriesConfig: [{ siteNumber: '2', paramCode: '00065' }],
+        });
+    });
+});
+
 // ─── saveSettings / roundtrip ─────────────────────────────────────────────────
 
 describe('saveSettings', () => {

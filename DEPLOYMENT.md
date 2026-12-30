@@ -10,13 +10,45 @@ This document covers all production deployment paths for the application. For lo
 |---|---|
 | **Live URL** | https://pkbellamy.github.io/USGS_Water_Data_Dashboard/ |
 | **Host** | GitHub Pages (Source: GitHub Actions) |
-| **Workflow** | `.github/workflows/deploy.yml` — on every push to `main`: `npm ci` → `npm test` → `npm run build` → publish `dist/` (a failing test blocks the deploy) |
+| **Workflow** | `.github/workflows/deploy.yml` — on every push to `main`, and once a day: tests (`test.yml`) → `npm run build` → daily map files → publish `dist/` (a failing test blocks the deploy) |
+| **Tests** | `.github/workflows/test.yml` — unit and browser tests, on every pull request and before each deploy |
+| **Monitoring** | `.github/workflows/monitor.yml` — twice a day, see [Monitoring](#monitoring) |
+| **Secret** | `USGS_API_KEY` — used only by the daily run, see [Daily map files](#daily-map-files) |
 | **Base path** | `vite.config.js` sets `base` to `/USGS_Water_Data_Dashboard/` (project sites are served from a subpath). Override with `VITE_BASE=/` when building for root hosting, e.g. a custom domain or Netlify/Cloudflare. |
 | **Status** | `gh run list --limit 5`, or the repo's **Actions** tab |
 
 Runtime-fetched static assets must use `import.meta.env.BASE_URL` rather than a leading `/` (see the `us-states.json` fetch in `src/ui/browseMap.js`), otherwise they 404 under the subpath.
 
 Note: GitHub Pages on a private repo requires a paid GitHub plan; this repo is public.
+
+### Daily map files
+
+The daily run asks USGS for each state's gages and percentiles and publishes them as `daily/<state>.json`. This keeps visitors within the USGS request limit. The files cover yesterday to a week ahead, so a few failed runs do no harm. If they are missing or out of date, the app asks USGS directly.
+
+Setup, once: get a [free key](https://api.waterdata.usgs.gov/signup/), then run `gh secret set USGS_API_KEY` and paste it when asked. Start the first run with `gh workflow run deploy.yml`. Without the secret, the site still deploys, but no new files are made.
+
+- Every deployment first copies the files that are live. A state that fails, or that suddenly has far fewer gages, keeps its last good file.
+- States that were not updated are listed as warnings on the workflow run. The run itself still succeeds.
+- GitHub turns off scheduled runs after 60 days without activity in the repository. Turn them on again in the **Actions** tab. The monitor warns after 50 days.
+
+### Monitoring
+
+`monitor.yml` runs `scripts/check-site.js` twice a day. It checks that:
+
+- the page, its script and its stylesheet load
+- every state has a daily map file less than 3 days old
+- USGS still answers with recent readings, percentiles and a gage list, and lets browsers read them
+- the daily run is on, and the repository has had activity in the last 50 days
+
+A check that fails is repeated after a minute. If it fails again, the run fails, and GitHub emails the person who last changed the schedule in `monitor.yml` (if their notification settings allow it). Scheduled checks only run from `main`. To run one by hand: `gh workflow run monitor.yml`, or `node scripts/check-site.js <site URL>`.
+
+### Rolling back
+
+1. Find the last good deployment: `gh run list --workflow deploy.yml`.
+2. For the quickest fix, build and publish it again: `gh run rerun <run ID>`. GitHub allows this for 30 days after the run.
+3. Then undo the bad change on `main` with `git revert <commit>` and push. Otherwise the next daily run publishes it again.
+
+Versions from before audit batch 3 use `waterservices.usgs.gov`, which USGS shuts down on 2027-02-22. Do not go back to one of those after 2027-01-25, when its answers become too slow.
 
 ---
 
@@ -28,7 +60,7 @@ This is a **Vite-based static single-page application**. Deploying it requires a
 npm run build      # compiles src/ → dist/
 ```
 
-The `dist/` directory is the deployable artifact — a self-contained set of static files (HTML, JS, CSS, assets). There is no server-side code, no database, and no secrets. The app calls public USGS and OpenStreetMap APIs directly from the browser.
+The `dist/` directory is the deployable artifact — a self-contained set of static files (HTML, JS, CSS, assets). There is no server-side code and no database, and nothing secret is published. The app calls public USGS and OpenStreetMap APIs directly from the browser.
 
 **What gets deployed:** the contents of `dist/`, not the source files.
 
@@ -36,7 +68,7 @@ The `dist/` directory is the deployable artifact — a self-contained set of sta
 
 | Service | Purpose |
 |---------|---------|
-| `waterservices.usgs.gov` | Stream gage data (IV timeseries, site lists, percentile stats) |
+| `api.waterdata.usgs.gov` | Stream gage data (readings, site lists, percentiles) |
 | `cdn.jsdelivr.net` | Leaflet 1.9.4 + Leaflet.markercluster 1.5.3 (loaded lazily on first map open) |
 | `tile.openstreetmap.org` | Map tiles |
 | `nominatim.openstreetmap.org` | Location geocoding (map search box) |
@@ -541,7 +573,8 @@ Content-Security-Policy:
   script-src 'self' https://cdn.jsdelivr.net;
   style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net;
   font-src https://fonts.gstatic.com;
-  connect-src https://waterservices.usgs.gov
+  connect-src 'self'
+               https://api.waterdata.usgs.gov
                https://nominatim.openstreetmap.org;
   img-src 'self' data: https://tile.openstreetmap.org;
   frame-ancestors 'none';
@@ -557,7 +590,8 @@ Content-Security-Policy:
 | `style-src 'unsafe-inline'` | Leaflet injects inline styles; D3 sets inline style attributes on SVG elements |
 | `style-src fonts.googleapis.com cdn.jsdelivr.net` | Google Fonts stylesheet + Leaflet CSS |
 | `font-src fonts.gstatic.com` | Google Fonts font files |
-| `connect-src waterservices.usgs.gov` | All USGS API calls (IV data, site lists, percentile stats) |
+| `connect-src 'self'` | State outlines and daily map files |
+| `connect-src api.waterdata.usgs.gov` | All USGS API calls |
 | `connect-src nominatim.openstreetmap.org` | Map location search (geocoding) |
 | `img-src tile.openstreetmap.org` | Leaflet map tiles |
 | `frame-ancestors 'none'` | Prevents clickjacking |
@@ -646,7 +680,7 @@ Built-in upgrade path via Netlify Functions (AWS Lambda under the hood):
    ```javascript
    export const handler = async (event) => {
      const path = event.path.replace('/.netlify/functions/usgs-proxy', '');
-     const url = `https://waterservices.usgs.gov${path}?${event.rawQuery}`;
+     const url = `https://api.waterdata.usgs.gov${path}?${event.rawQuery}`;
      const resp = await fetch(url);
      const body = await resp.text();
      return {
@@ -656,7 +690,7 @@ Built-in upgrade path via Netlify Functions (AWS Lambda under the hood):
      };
    };
    ```
-2. Update `src/api/usgs.js` to call `/.netlify/functions/usgs-proxy/...` instead of `https://waterservices.usgs.gov/...`
+2. Build with `VITE_USGS_API_BASE` set to the full address of the function, e.g. `https://yoursite.netlify.app/.netlify/functions/usgs-proxy`
 3. No new infrastructure, no DNS changes, no platform migration
 
 ### From AWS S3 + CloudFront
@@ -682,6 +716,7 @@ GitHub Pages serves only static files. A backend addition requires migration. Be
 | `npm ci` | Clean install from lockfile (use in CI) |
 | `npm install` | Install/update deps (use locally) |
 | `npm test` | Run unit tests |
+| `npm run test:browser` | Build, then run the browser test in Chrome |
 | `npm run dev` | Start Vite dev server (localhost:5173) |
 | `npm run build` | Compile and bundle to `dist/` |
 | `npm run preview` | Serve `dist/` locally (localhost:4173) |

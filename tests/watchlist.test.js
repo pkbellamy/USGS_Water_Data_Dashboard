@@ -35,6 +35,11 @@ const {
     addEntryToActiveList,
     removeEntry,
     reorderEntries,
+    watchlistSaveFailed,
+    getWatchlistBackup,
+    discardWatchlistBackup,
+    exportWatchlists,
+    importWatchlists,
 } = await import('../src/api/watchlist.js');
 
 // ── loadWatchlistData ─────────────────────────────────────────────────────────
@@ -70,6 +75,26 @@ describe('loadWatchlistData', () => {
         };
         ls.setItem('usgs_watchlist', JSON.stringify(stored));
         expect(loadWatchlistData()).toEqual(stored);
+    });
+
+    it('skips damaged lists and entries, and keeps the good ones', () => {
+        const good = { id: 'e1', siteId: '1', siteLabel: 'A', paramCd: '00060', paramLabel: 'Flow', addedAt: 0 };
+        ls.setItem('usgs_watchlist', JSON.stringify({
+            version: 2, activeListId: 'gone',
+            lists: [null, 'x', { id: 'a', name: 'Mine', entries: [good, null, { siteId: 5 }] }, { id: 'b', name: 'No entries' }],
+        }));
+        const data = loadWatchlistData();
+        expect(data.activeListId).toBe('a');
+        expect(data.lists.map(l => [l.name, l.entries])).toEqual([['Mine', [good]], ['No entries', []]]);
+    });
+
+    it('repairs an entry that lost its id and labels, so it can still be removed', () => {
+        ls.setItem('usgs_watchlist', JSON.stringify({
+            version: 2, activeListId: 'a', lists: [{ id: 'a', name: 'Mine', entries: [{ siteId: '1', paramCd: '00060' }] }],
+        }));
+        const [entry] = loadWatchlistData().lists[0].entries;
+        expect(entry).toMatchObject({ siteLabel: '1', paramLabel: 'Streamflow' });
+        expect(removeEntry('a', entry.id).lists[0].entries).toEqual([]);
     });
 
     // ── v1 migration ────────────────────────────────────────────────────────────
@@ -550,5 +575,134 @@ describe('reorderEntries', () => {
         const listId = makeList();
         reorderEntries(listId, 0, 999);        // clamp to 5 → move A to end
         expect(siteLabels()).toEqual(['B', 'C', 'D', 'E', 'A']);
+    });
+});
+
+// ── Backup of damaged data ────────────────────────────────────────────────────
+
+const entry = (siteId, paramCd = '00060') => ({ siteId, siteLabel: `Site ${siteId}`, paramCd, paramLabel: 'Flow' });
+const store = value => ls.setItem('usgs_watchlist', typeof value === 'string' ? value : JSON.stringify(value));
+const v2    = (...lists) => ({ version: 2, activeListId: lists[0]?.id ?? null, lists });
+
+describe('backup of damaged data', () => {
+    it.each([
+        ['malformed JSON',         '{bad json'],
+        ['an unknown version',     { version: 3, lists: [] }],
+        ['a damaged entry',        v2({ id: 'a', name: 'Mine', entries: [entry('1'), { siteId: 5 }] })],
+        ['a damaged list',         v2({ id: 'a', name: 'Mine', entries: [] }, null)],
+        ['entries of a wrong type', v2({ id: 'a', name: 'Mine', entries: { 0: entry('1') } })],
+        ['a v1 array over the limit', Array.from({ length: 21 }, (_, i) => entry(String(i)))],
+    ])('keeps the original text of %s, even after a save', (_, value) => {
+        store(value);
+        const original = ls.getItem('usgs_watchlist');
+        loadWatchlistData();
+        addEntryToActiveList(entry('99'));
+        loadWatchlistData();
+        expect(getWatchlistBackup().map(c => c.raw)).toEqual([original]);
+    });
+
+    it('makes no copy of good data', () => {
+        store([entry('1')]);  // v1
+        loadWatchlistData();
+        createList('B');
+        store(v2({ id: 'a', name: 'No entries field' }));
+        loadWatchlistData();
+        expect(getWatchlistBackup()).toEqual([]);
+    });
+
+    it('does not overwrite damaged data when the copy cannot be stored', () => {
+        store('{bad json');
+        const setItem = ls.setItem;
+        ls.setItem = (k, v) => {
+            if (k === 'usgs_watchlist_backup') throw new Error('QuotaExceededError');
+            setItem(k, v);
+        };
+        expect(addEntryToActiveList(entry('1')).result).toBe('save_failed');
+        expect(ls.getItem('usgs_watchlist')).toBe('{bad json');
+    });
+
+    it('deletes the copy when asked, and does not make it again', () => {
+        store(v2({ id: 'a', name: 'Mine', entries: [entry('1'), null] }));
+        loadWatchlistData();
+        discardWatchlistBackup();
+        expect(loadWatchlistData().lists[0].entries).toHaveLength(1);
+        expect(getWatchlistBackup()).toEqual([]);
+    });
+});
+
+describe('save failures', () => {
+    it('reports a failed save until one succeeds', () => {
+        const setItem = ls.setItem;
+        ls.setItem = () => { throw new Error('QuotaExceededError'); };
+        expect(addEntryToActiveList(entry('1')).result).toBe('save_failed');
+        expect(watchlistSaveFailed()).toBe(true);
+        ls.setItem = setItem;
+        expect(addEntryToActiveList(entry('1')).result).toBe('ok');
+        expect(watchlistSaveFailed()).toBe(false);
+    });
+});
+
+// ── Export and import ─────────────────────────────────────────────────────────
+
+describe('export and import', () => {
+    const contents = () => loadWatchlistData().lists.map(l => [l.name, l.entries.map(e => e.siteId)]);
+
+    it('restores an export in an empty browser, with the same active list', () => {
+        createList('A'); addEntryToActiveList(entry('1'));
+        createList('B'); addEntryToActiveList(entry('2'));
+        setActiveList(loadWatchlistData().lists[0].id);
+        const file = exportWatchlists();
+        ls.clear();
+        expect(importWatchlists(file)).toEqual({ lists: 2, entries: 2, noRoom: 0, damaged: false });
+        expect(contents()).toEqual([['A', ['1']], ['B', ['2']]]);
+        expect(getActiveList().name).toBe('A');
+    });
+
+    it('adds only what is missing, and changes nothing the second time', () => {
+        createList('Mine'); addEntryToActiveList(entry('1'));
+        const file = JSON.stringify(v2(
+            { id: 'x', name: 'Mine',  entries: [entry('1'), entry('2')] },
+            { id: 'y', name: 'Other', entries: [entry('3')] }));
+        expect(importWatchlists(file)).toMatchObject({ lists: 1, entries: 2 });
+        expect(importWatchlists(file)).toMatchObject({ lists: 0, entries: 0 });
+        expect(contents()).toEqual([['Mine', ['1', '2']], ['Other', ['3']]]);
+        expect(getActiveList().name).toBe('Mine');
+    });
+
+    it('matches a renamed list by its id, and keeps its new name', () => {
+        createList('Old'); addEntryToActiveList(entry('1'));
+        const file = exportWatchlists();
+        renameList(getActiveList().id, 'New');
+        importWatchlists(file);
+        expect(contents()).toEqual([['New', ['1']]]);
+    });
+
+    it('keeps two lists of one name apart', () => {
+        importWatchlists(JSON.stringify(v2(
+            { id: 'x', name: 'Same', entries: [entry('1')] }, { id: 'y', name: 'Same', entries: [entry('2')] })));
+        expect(contents()).toEqual([['Same', ['1']], ['Same', ['2']]]);
+    });
+
+    it('counts the gages that do not fit', () => {
+        createList('Mine');
+        for (let i = 0; i < MAX_LIST_ENTRIES - 1; i++) addEntryToActiveList(entry(`0${i}`));
+        const file = JSON.stringify(v2({ id: 'x', name: 'Mine', entries: [entry('91'), entry('92'), entry('93')] }));
+        expect(importWatchlists(file)).toMatchObject({ entries: 1, noRoom: 2 });
+    });
+
+    it('imports the good part of a damaged file and says so', () => {
+        const file = JSON.stringify(v2({ id: 'x', name: 'Mine', entries: [entry('1'), null] }));
+        expect(importWatchlists(file)).toMatchObject({ entries: 1, damaged: true });
+    });
+
+    it.each(['', 'not json', '{}', '42', 'null'])('rejects %j and leaves the lists alone', text => {
+        createList('Mine');
+        expect(importWatchlists(text)).toEqual({ error: 'unreadable' });
+        expect(contents()).toEqual([['Mine', []]]);
+    });
+
+    it('reports a failed save', () => {
+        ls.setItem = () => { throw new Error('QuotaExceededError'); };
+        expect(importWatchlists(JSON.stringify(v2()))).toEqual({ error: 'save_failed' });
     });
 });

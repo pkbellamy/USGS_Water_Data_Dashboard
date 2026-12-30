@@ -1,5 +1,14 @@
-import { toMonthDay } from './format.js';
+import { startOfDay, toDay } from './timezone.js';
 import { MIN_RANK_YEARS } from '../constants.js';
+
+/**
+ * Drop missing readings (value === null) from a series.
+ * Series data keeps them so the chart can show a gap; anything that calculates with
+ * or exports the values should use this first.
+ */
+export function validReadings(data) {
+    return data.filter(d => d.value !== null);
+}
 
 /**
  * Determine the trend direction of a data series using a rolling-window approach.
@@ -7,9 +16,9 @@ import { MIN_RANK_YEARS } from '../constants.js';
  * Returns { direction, arrow, cssClass }.
  *
  * NOTE — design intent: this function expects a longer series (≥10 points) and uses a
- * 5% relative threshold over a 10%-window sample. The browse map (_parseIV in
- * browseMap.js) uses a different two-point delta with a 2%/0.05 absolute threshold
- * because only two readings are available in the short BROWSE_MAP_PERIOD window.
+ * 5% relative threshold over a 10%-window sample. The browse map (_trend in
+ * api/conditions.js) uses a different two-point delta with a 2%/0.05 absolute threshold
+ * because only two readings are available in its short lookback window.
  * Both implementations are intentionally divergent.
  */
 export function calculateTrend(data) {
@@ -34,17 +43,16 @@ export function calculateTrend(data) {
 /**
  * Build an array of { date, P10, P25, P75, P90 } for each calendar day in [xStart, xEnd].
  * Looks up each day in pctMap (keyed by "MM-DD"); days with no entry are skipped.
+ * Days begin at midnight in `zone`, the gage's time zone.
  */
-export function buildPercentileBandData(xStart, xEnd, pctMap) {
+export function buildPercentileBandData(xStart, xEnd, pctMap, zone) {
     const result = [];
     let skipped = 0;
-    const d = new Date(xStart);
-    d.setHours(0, 0, 0, 0);
-    while (d <= xEnd) {
-        const p  = pctMap.get(toMonthDay(d));
-        if (p) result.push({ date: new Date(d), P10: p.P10, P25: p.P25, P75: p.P75, P90: p.P90 });
+    const first = toDay(xStart, zone);
+    for (let i = 0, date = startOfDay(first, zone); date <= xEnd; date = startOfDay(first, zone, ++i)) {
+        const p = pctMap.get(toDay(date, zone).slice(5));
+        if (p) result.push({ date, P10: p.P10, P25: p.P25, P75: p.P75, P90: p.P90 });
         else skipped++;
-        d.setDate(d.getDate() + 1);
     }
     return { data: result, hasGaps: skipped > 0 };
 }
@@ -73,15 +81,14 @@ export function classifyCondition(value, pct) {
 /**
  * Display strings for condition keys returned by classifyCondition.
  * label:   stats panel text
- * css:     CSS class for .stat-condition element
  * tooltip: chart tooltip text
  */
 export const CONDITION_DISPLAY = {
-    'high':       { label: 'Record High for Day', css: 'cond-record', tooltip: 'Above the historical maximum for this day-of-year' },
-    'much-above': { label: 'Much Above Normal', css: 'cond-high',   tooltip: 'Much above normal for this day-of-year' },
-    'above':      { label: 'Above Normal',      css: 'cond-above',  tooltip: 'Above normal for this day-of-year'      },
-    'normal':     { label: 'Near Normal',       css: 'cond-normal', tooltip: 'Near normal for this day-of-year'       },
-    'below':      { label: 'Below Normal',      css: 'cond-below',  tooltip: 'Below normal for this day-of-year'      },
-    'low':        { label: 'Record Low for Day', css: 'cond-record-low', tooltip: 'Below the historical minimum for this day-of-year' },
-    'much-below': { label: 'Much Below Normal', css: 'cond-low',    tooltip: 'Much below normal for this day-of-year' },
+    'high':       { label: 'Record High for Day', tooltip: 'Above the historical maximum for this day-of-year' },
+    'much-above': { label: 'Much Above Normal', tooltip: 'Much above normal for this day-of-year' },
+    'above':      { label: 'Above Normal',      tooltip: 'Above normal for this day-of-year'      },
+    'normal':     { label: 'Near Normal',       tooltip: 'Near normal for this day-of-year'       },
+    'below':      { label: 'Below Normal',      tooltip: 'Below normal for this day-of-year'      },
+    'low':        { label: 'Record Low for Day', tooltip: 'Below the historical minimum for this day-of-year' },
+    'much-below': { label: 'Much Below Normal', tooltip: 'Much below normal for this day-of-year' },
 };

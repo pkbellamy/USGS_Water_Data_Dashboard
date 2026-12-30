@@ -8,14 +8,23 @@ let _leafletReady = null;
 
 /**
  * Lazy-load Leaflet CSS + JS and Leaflet.markercluster from CDN.
- * Subsequent calls return the cached Promise.
+ * Subsequent calls return the cached Promise. After a failure the next call tries again.
  * After resolution: window.L and window.L.markerClusterGroup are available.
  */
 export function loadLeaflet() {
     if (_leafletReady) return _leafletReady;
     _leafletReady = new Promise((resolve, reject) => {
-        const tid = setTimeout(() => reject(new Error('Leaflet load timed out')), 15000);
-        const done = () => { clearTimeout(tid); resolve(); };
+        const added = [];
+        const add   = el => { added.push(el); document.head.appendChild(el); };
+        const tid   = setTimeout(() => fail('the map library took too long to load'), 15000);
+        const done  = () => { clearTimeout(tid); resolve(); };
+        // Remove every tag, so a late download cannot interfere with the next attempt
+        const fail  = reason => {
+            clearTimeout(tid);
+            added.forEach(el => { el.onload = el.onerror = null; el.remove(); });
+            _leafletReady = null;
+            reject(new Error(reason));
+        };
 
         // All CSS can load in parallel (no execution dependency)
         const CSS_RESOURCES = [
@@ -32,7 +41,7 @@ export function loadLeaflet() {
             link.href        = href;
             link.integrity   = integrity;
             link.crossOrigin = 'anonymous';
-            document.head.appendChild(link);
+            add(link);
         });
 
         // Leaflet JS must load before markercluster JS
@@ -46,11 +55,11 @@ export function loadLeaflet() {
             cluster.integrity     = 'sha384-eXVCORTRlv4FUUgS/xmOyr66XBVraen8ATNLMESp92FKXLAMiKkerixTiBvXriZr';
             cluster.crossOrigin   = 'anonymous';
             cluster.onload  = done;
-            cluster.onerror = () => { clearTimeout(tid); reject(new Error('Failed to load Leaflet.markercluster')); };
-            document.head.appendChild(cluster);
+            cluster.onerror = () => fail('the marker library did not load');
+            add(cluster);
         };
-        leaflet.onerror = () => { clearTimeout(tid); reject(new Error('Failed to load Leaflet')); };
-        document.head.appendChild(leaflet);
+        leaflet.onerror = () => fail('the map library did not load');
+        add(leaflet);
     });
     return _leafletReady;
 }
@@ -95,6 +104,7 @@ export async function openMiniMap(lat, lon) {
         return;
     }
 
+    document.querySelector('.map-link-err')?.remove();
     if (toggle) { toggle.textContent = 'Loading…'; toggle.disabled = true; }
 
     try {

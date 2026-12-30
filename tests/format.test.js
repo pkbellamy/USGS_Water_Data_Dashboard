@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { escapeHtml, formatRelativeTime, toMonthDay } from '../src/utils/format.js';
+import { escapeHtml, formatRelativeTime } from '../src/utils/format.js';
 
 // ─── escapeHtml ───────────────────────────────────────────────────────────────
 
@@ -63,22 +63,5 @@ describe('formatRelativeTime', () => {
     it('returns plural days', () => {
         const date = new Date(now - 7 * 24 * 60 * 60_000);
         expect(formatRelativeTime(date, now)).toBe('7 days ago');
-    });
-});
-
-// ─── toMonthDay ───────────────────────────────────────────────────────────────
-
-describe('toMonthDay', () => {
-    it('formats January 1 as 01-01', () => {
-        expect(toMonthDay(new Date(2024, 0, 1))).toBe('01-01');
-    });
-    it('formats December 31 as 12-31', () => {
-        expect(toMonthDay(new Date(2024, 11, 31))).toBe('12-31');
-    });
-    it('pads single-digit day', () => {
-        expect(toMonthDay(new Date(2024, 2, 5))).toBe('03-05');
-    });
-    it('pads single-digit month', () => {
-        expect(toMonthDay(new Date(2024, 8, 15))).toBe('09-15');
     });
 });

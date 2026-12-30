@@ -1,6 +1,6 @@
 # USGS Stream Flow Monitor
 
-A browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Services API](https://waterservices.usgs.gov/).
+A browser dashboard for exploring real-time and historical streamflow data from the [USGS Water Data APIs](https://api.waterdata.usgs.gov/).
 
 **Live site:** https://pkbellamy.github.io/USGS_Water_Data_Dashboard/ (auto-deployed from `main` via GitHub Pages)
 
@@ -56,7 +56,7 @@ git push
 
 ## Requirements
 
-- **Node.js 18+** and **npm** (for the Vite dev server and build)
+- **Node.js 22.12+, 24 or 26+** and **npm** (for the Vite dev server and build)
 - A modern browser with JavaScript enabled — Chrome 80+, Firefox 75+, Safari 14+, or Edge 80+
 - An internet connection to fetch data from the USGS API (and to load Google Fonts / Leaflet map tiles)
 
@@ -81,7 +81,8 @@ npm run preview    # serve the dist/ build locally to verify
 ### Run tests
 
 ```bash
-npm test           # Vitest unit test suite (44 tests across utils and parse modules)
+npm test           # Vitest unit test suite
+npm run test:browser   # main tasks in Chrome, with the network faked
 ```
 
 ---
@@ -174,8 +175,15 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 - All series share the same date range; fetched in parallel
 - Removing a series requires two clicks — first click shows a 3-second "Remove?" confirmation state
 
+### Watchlists
+- Click ☆ next to "Station Information" to save the gage and parameter; open the lists with ☆ at the top of the sidebar
+- Several named lists, up to 20 gages each; load a saved gage, add it as a comparison, or drag to reorder
+- **Export** downloads all lists as a file, and **Import** adds the lists of such a file to the ones you have. Nothing is removed, and importing a file twice adds nothing twice
+- Lists are saved only in this browser (`localStorage`, `usgs_watchlist`), for this web address. Export them before clearing browser data or changing computers
+- If saved lists are damaged, the app shows what it can read and keeps a copy of the original (`usgs_watchlist_backup`), which you can download from the watchlist panel
+
 ### Export
-- **Export CSV** — site, parameter, datetime (with timezone), value, unit, qualifiers; in comparison mode a `series` column identifies each series
+- **Export CSV** — site, parameter, `datetime_utc`, value, unit, qualifiers; in comparison mode a `series` column identifies each series
 - **Export JSON** — structured payload with site metadata, parameter metadata, and records array; in comparison mode a top-level array of series objects
 - Filenames auto-generated from site number, parameter code, and date range (appends `_comparison` in multi-series mode)
 - Entirely client-side — no data leaves the browser
@@ -183,7 +191,6 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 ### Panels
 - **Stats:** Mean, minimum, maximum, median, trend (Rising/Falling/Steady), last reading time, and condition vs historical percentiles (Record High / Much Above / Above / Near / Below / Much Below Normal / Record Low for the day; omitted for short-record gages)
 - **Site Info:** Site number, name, lat/lon, county, HUC code; View on map ↗ external link; Show mini-map inline Leaflet popover
-- **Additional Parameters:** Latest readings for all other parameters available at the same site
 
 ### Persistence
 - Last-used site number, parameter, date range, comparison series config, and whether the site was selected via the Browse Map are saved to `localStorage` and restored on reload
@@ -206,22 +213,22 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 ## Troubleshooting
 
 **State → gage dropdown is empty or fails to load**
-Make sure you are running the app via `npm run dev` (or `npm run build && npm run preview`) rather than opening the HTML file directly. The USGS site service occasionally has transient availability issues — try again in a few seconds.
+Make sure you are running the app via `npm run dev` (or `npm run build && npm run preview`) rather than opening the HTML file directly. The USGS service occasionally has transient availability issues — try again in a few seconds.
 
-**State → gage dropdown truncates mid-alphabet for large states**
-The USGS sites API returns a limited number of results per request. For states with many gages the list may be cut off. This is a known issue (B1) — pagination or a raised result cap is planned.
+**"USGS limits how many requests each internet connection can make per hour" (429)**
+USGS counts requests per internet connection, so people who share one also share the limit. After this message the app sends nothing for 5 minutes; the limit itself can last up to an hour.
 
 **"No data found" for a site and parameter**
 Not every site measures every parameter. Use **Detect** after entering a site number to see what is actually available at that site, then select from the populated dropdown.
 
 **Fetch timed out**
-Requests time out after 30 seconds. Large date ranges (> 60 days) return a high volume of data and are most likely to hit this limit. Try a shorter date range, or retry — USGS API availability can vary.
+Requests time out after 30 seconds (60 for a state's gage list). Large date ranges (> 60 days) return a high volume of data and are most likely to hit this limit. Try a shorter date range, or retry — USGS API availability can vary.
 
 **Partial data in comparison mode**
 If one series in a comparison fails to load, the others are still rendered and the failed series is flagged with an inline warning. A **Retry** button re-runs all series.
 
 **Browse map: gages for neighboring states are missing or slow to appear**
-Gage lists load one state at a time and the USGS site service can take 5–25 seconds per state. Each state's markers appear when its own request returns. If a state fails, the status bar reads "Couldn't load gages for XX — pan or zoom to retry"; moving the map retries it.
+Gage lists load one state at a time, from the site's daily files or, if those are missing, from USGS. Each state's markers appear when its own request returns. If a state fails, the status bar reads "Couldn't load gages for XX — pan or zoom to retry"; moving the map retries it.
 
 **Browse map: a gage is white ("not ranked") but has current data**
 Gages with fewer than 20 years of historical data for the current calendar day, or with no published percentile statistics, aren't ranked — matching the USGS National Water Dashboard. Gage-height-only sites are also not ranked, since percentile statistics are only used for discharge.
@@ -235,6 +242,50 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 ---
 
 ## Changelog
+
+### Unreleased — Audit batch 4: safeguards
+
+- Added: Watchlists can be exported to a file and imported again
+- Added: A copy of damaged watchlist data is kept before it is replaced, and can be downloaded
+- Fixed: The app says so when a watchlist change could not be saved
+- Fixed: The star follows changes made in the watchlist panel (removing a gage, switching or deleting a list)
+- Fixed: Parameter names taken from saved data are escaped
+- Added: A browser test of the main tasks, run with the unit tests on every pull request and before each deployment
+- Added: A check of the live site and the USGS APIs twice a day
+- Changed: Development packages updated; none has a known vulnerability. Vitest 5 needs Node.js 22.12 or later (not 23 or 25)
+
+### Unreleased — Audit batch 3: new USGS APIs
+
+- Changed: All data comes from the USGS Water Data APIs, because USGS shuts down `waterservices.usgs.gov` on 2027-02-22
+- **Changed: The CSV time column is now `datetime_utc` instead of `datetime`, and holds UTC times.** Scripts that read the old column need updating
+- Changed: Times on the chart, in the statistics and in map popups are on the gage's own clock, with its time zone
+- Added: Files updated once a day hold each state's gages and percentiles, so the map sends fewer requests; without them it asks USGS directly
+- Added: Buttons to switch between sensors at sites that have several; each is rated against its own history
+- Fixed: Gages were sometimes rated against percentiles of the daily minimum or maximum instead of the mean
+- Fixed: The map tells apart failed requests, missing data and gages that cannot be ranked, and tries failed ones again when it moves; reverse flow is labelled
+- Removed: The Additional Parameters panel, which could never appear
+
+### Unreleased — Audit batch 2: blocked tasks
+
+- Fixed: On phones, Load Data and the map are both on screen; the map legend starts folded, the inset maps are hidden and the map controls are smaller
+- Fixed: A gage picked from either list can be loaded again and is restored after a refresh
+- Fixed: Choosing a state always loads it, including from the "Visible in map" list and for distant states in short windows
+- Fixed: Parameters that are still measured are preferred; ones with no readings in the last 30 days are listed last with the date of their last data
+- Fixed: The map opens without waiting for parameter detection, and despite damaged saved settings or watchlists
+- Fixed: Timeouts, refused requests (403/429), unknown sites and connection failures each show their own message
+- Fixed: Maps can be opened again after a failed Leaflet download
+- Fixed: Keyboard focus no longer enters the closed watchlist drawer
+
+### Unreleased — Audit batch 1: wrong data
+
+- Fixed: Panning the browse map no longer changes the gage selected in the sidebar; a selected gage that leaves the view stays in the list
+- Fixed: A gage is never rated against the previous gage's percentiles, and old statistics no longer appear beside an error
+- Fixed: Missing readings appear as gaps in the chart, with their quality notices (including seasonal, `Ssn`); they are left out of statistics and exports
+- Fixed: Percentile bands follow zoom, and the chart tooltip shows the condition
+- Fixed: Leaving the site number box no longer resets the parameter, and Load Data waits for parameter detection
+- Fixed: Comparison charts ignore blank rows, survive a series with no data, and take their labels from the data that loaded
+- Changed: Comparison series use the axis that matches their unit; a chart shows at most two units and lists any series left out
+- Changed: The Condition stat uses the map's colors
 
 ### 0.37 — 2026-12-27 — GitHub Pages deployment + browse-map condition accuracy
 
@@ -586,13 +637,15 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 
 ## Data Sources
 
-All data is fetched live from the USGS Water Services API. No data is stored or proxied — requests go directly from the browser to USGS.
+Readings are fetched live from the USGS Water Data APIs, directly from the browser and without an API key. Gage lists and percentiles for the map come from files that the deployment workflow updates once a day (`daily/<state>.json`); if they are missing, the browser asks USGS. The browser keeps gage lists and percentiles for a day to save requests.
 
 | Endpoint | Purpose |
 |----------|---------|
-| `https://waterservices.usgs.gov/nwis/iv/` | Instantaneous values — timeseries data for chart and export |
-| `https://waterservices.usgs.gov/nwis/site/` | Site metadata — gage enumeration by state, parameter detection, site info (name, lat/lon, county, HUC) |
-| `https://waterservices.usgs.gov/nwis/stat/` | Historical daily statistics — percentiles, record max/min and years of data by calendar day (fetched asynchronously after primary data loads). Requested with `statTypeCd=all`: asking for `P90` by name returns a blank `p90_va` column |
+| `https://api.waterdata.usgs.gov/ogcapi/v1/collections/continuous` | Readings — chart, export and the map's current conditions |
+| `…/collections/monitoring-locations` | Site details and gage lists by state |
+| `…/collections/latest-continuous` | Which of a state's gages are active |
+| `…/collections/time-series-metadata` | Parameters and sensors at a site |
+| `https://api.waterdata.usgs.gov/statistics/v0/observationNormals` | Historical percentiles of the daily mean, record values and years of data by calendar day. USGS labels this API beta |
 | `https://nominatim.openstreetmap.org/search` | Geocoding — location search in the browse map (city/town/state/zip → coordinates) |
 
-See the [USGS Water Services documentation](https://waterservices.usgs.gov/docs/) for API details and terms of use.
+See the [USGS Water Data API documentation](https://api.waterdata.usgs.gov/docs/) for API details and terms of use.

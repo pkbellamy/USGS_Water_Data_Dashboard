@@ -25,6 +25,35 @@ export const QUALIFIER_CODES = {
     'Eqp': { short: 'Equip. malfunction',   long: 'Equipment malfunction periods present' },
     'Bkw': { short: 'Backwater',            long: 'Backwater-affected measurements present' },
     'Rat': { short: 'Rating in development',long: 'Ratings being developed or adjusted' },
+    'Ssn': { short: 'Seasonal',             long: 'Gage is operated seasonally; some readings are missing' },
+    'Mnt': { short: 'Maintenance',          long: 'Some readings are missing because of maintenance' },
+    'Dis': { short: 'Discontinued',         long: 'Data collection has been discontinued' },
+    'Dry': { short: 'Dry',                  long: 'The gage was dry at times' },
+};
+// The USGS Water Data API spells the codes out. They are converted to the short codes
+// above, which exported files have always used. Others are passed on unchanged.
+export const QUALIFIER_NAMES = {
+    ICE: 'Ice', SEASONAL: 'Ssn', EQUIP: 'Eqp', BACKWATER: 'Bkw', RATINGDEV: 'Rat',
+    ESTIMATED: 'e', MAINT: 'Mnt', DISCONTINUED: 'Dis', DRY: 'Dry',
+};
+
+// ─── Condition colors ─────────────────────────────────────────────────────────
+// Matches the USGS National Water Dashboard. Shared by the browse map (markers and
+// legend) and the statistics panel. Each entry: { fill, border } CSS color strings.
+export const CONDITION_COLORS = {
+    'high':        { fill: '#0A1A4F', border: '#050D2B' },  // navy        > record max for day
+    'much-above':  { fill: '#0000FF', border: '#00008B' },  // pure blue   > P90 (matches USGS NWD)
+    'above':       { fill: '#00B4D8', border: '#0077A8' },  // teal        P76–P90
+    'normal':      { fill: '#00A800', border: '#007700' },  // green       P25–P75
+    'below':       { fill: '#F4A100', border: '#B87800' },  // orange      P10–P24
+    'much-below':  { fill: '#8B0000', border: '#5C0000' },  // dark red    < P10
+    'low':         { fill: '#3A0D0D', border: '#1F0505' },  // maroon-black < record min for day
+    'not-flowing': { fill: '#B8860B', border: '#8B6508' },  // gold        value ≤ 0
+    'not-ranked':  { fill: '#EEEEEE', border: '#888888' },  // white       no stats
+    'no-data':     { fill: '#BBBBBB', border: '#888888' },  // gray        no recent reading
+    'load-failed': { fill: '#BBBBBB', border: '#888888' },  // gray        readings could not be loaded
+    'rating':        { fill: '#EEEEEE', border: '#888888' },  // white     percentiles still loading
+    'rating-failed': { fill: '#EEEEEE', border: '#888888' },  // white     percentiles could not be loaded
 };
 
 // ─── US state names ───────────────────────────────────────────────────────────
@@ -48,9 +77,19 @@ export const STATE_NAMES = {
     'WI': 'Wisconsin',      'WY': 'Wyoming',
 };
 
+// State codes used by the USGS Water Data API
+export const STATE_FIPS = {
+    AL: '01', AK: '02', AZ: '04', AR: '05', CA: '06', CO: '08', CT: '09', DE: '10', DC: '11',
+    FL: '12', GA: '13', HI: '15', ID: '16', IL: '17', IN: '18', IA: '19', KS: '20', KY: '21',
+    LA: '22', ME: '23', MD: '24', MA: '25', MI: '26', MN: '27', MS: '28', MO: '29', MT: '30',
+    NE: '31', NV: '32', NH: '33', NJ: '34', NM: '35', NY: '36', NC: '37', ND: '38', OH: '39',
+    OK: '40', OR: '41', PA: '42', RI: '44', SC: '45', SD: '46', TN: '47', TX: '48', UT: '49',
+    VT: '50', VA: '51', WA: '53', WV: '54', WI: '55', WY: '56', PR: '72',
+};
+
 // ─── App-wide constants ───────────────────────────────────────────────────────
-// USGS uses -999999 as a sentinel value for missing/unavailable data
-export const USGS_MISSING     = -999999;
+// Every USGS request goes here. Set VITE_USGS_API_BASE when building to use a proxy instead.
+export const USGS_API_BASE    = import.meta.env?.VITE_USGS_API_BASE || 'https://api.waterdata.usgs.gov';
 // Minimum number of years of daily data for a calendar day before a gage's flow is
 // ranked against its percentiles. USGS documents 30 but the National Water Dashboard
 // was observed ranking gages with 21+ years and leaving 15 or fewer unranked, so the
@@ -69,7 +108,15 @@ export const SERIES_COLORS = [
     '#6d28d9',  // 10 violet
 ];
 export const FETCH_TIMEOUT_MS = 30_000;
+// Gage lists cover a whole state, so they get longer than other requests
+export const SITE_LIST_TIMEOUT_MS = 60_000;
+// A parameter with no readings for this many days is treated as discontinued
+export const PARAM_ACTIVE_DAYS = 30;
+// How long to stop asking USGS after it reports too many requests
+export const RATE_LIMIT_PAUSE_MS = 5 * 60_000;
 export const STORAGE_KEY      = 'usgs_dashboard_settings';
 export const WATCHLIST_KEY    = 'usgs_watchlist';
+export const WATCHLIST_BACKUP_KEY = 'usgs_watchlist_backup';  // damaged watchlist data, kept as it was
 export const MAX_SERIES       = 10;
+export const MAX_CHART_UNITS  = 2;   // one per Y axis
 export const OSM_BASE_URL     = 'https://www.openstreetmap.org/';

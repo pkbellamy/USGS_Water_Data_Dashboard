@@ -1,0 +1,457 @@
+{
+ "recorded": "2026-12-29",
+ "url": "https://api.waterdata.usgs.gov/ogcapi/v1/collections/time-series-metadata/items?f=json&monitoring_location_id=USGS-08159000&limit=50000&skipGeometry=true",
+ "body": {
+  "type": "FeatureCollection",
+  "features": [
+   {
+    "type": "Feature",
+    "properties": {
+     "id": "15552d0f22b0408aab8280e951c22402",
+     "unit_of_measure": "ft",
+     "parameter_name": "Gage height",
+     "parameter_code": "00065",
+     "statistic_id": "00011",
+     "last_modified": "2026-12-28T17:39:41.321170",
+     "begin": "2026-10-01T17:25:00+00:00",
+     "end": "2026-12-28T17:35:00+00:00",
+     "computation_period_identifier": "Points",
+     "computation_identifier": "Instantaneous",
+     "thresholds": [
+      {
+       "Name": "Operational Limit (minimum)",
+       "Type": "ThresholdBelow",
+       "Periods": [
+        {
+         "EndTime": "9999-12-31T23:59:59.9999999+00:00",
+         "StartTime": "0001-01-01T00:00:00.0000000+00:00",
+         "AppliedTime": "2021-08-13T16:32:16.6001341Z",
+         "SuppressData": true,
+         "ReferenceValue": 3.93
+        }
+       ],
+       "Severity": 0,
+       "Description": "Values below a specified threshold limit",
+       "DisplayColor": "#990600",
+       "ReferenceCode": "Operational limit - low-Public",
+       "ProcessingOrder": "Suppression"
+      },
+      {
+       "Name": "High",
+       "Type": "ThresholdAbove",
+       "Periods": [
+        {
+         "EndTime": "9999-12-31T23:59:59.9999999+00:00",
+         "StartTime": "0001-01-01T00:00:00.0000000+00:00",
+         "AppliedTime": "2019-07-29T12:15:53.4962557Z",
+         "SuppressData": false,
+         "ReferenceValue": 43
+        }
+       ],
+       "Severity": 0,
+       "Description": "Unspecified threshold value",
+       "DisplayColor": "#990600",
+       "ReferenceCode": "AQUARIUS only",
+       "ProcessingOrder": "Suppression"
+      },
+      {
+       "Name": "Operational Limit (maximum)",
+       "Type": "ThresholdAbove",
+       "Periods": [
+        {
+         "EndTime": "9999-12-31T23:59:59.9999999+00:00",
+         "StartTime": "0001-01-01T00:00:00.0000000+00:00",
+         "AppliedTime": "2019-07-29T12:16:58.6084119Z",
+         "SuppressData": true,
+         "ReferenceValue": 46
+        }
+       ],
+       "Severity": 0,
+       "Description": "Values above a specified threshold limit",
+       "DisplayColor": "#990600",
+       "ReferenceCode": "Operational limit - high-Public",
+       "ProcessingOrder": "Suppression"
+      }
+     ],
+     "sublocation_identifier": null,
+     "primary": null,
+     "monitoring_location_id": "USGS-08159000",
+     "web_description": "Secondary Sensor 5-Min Update",
+     "parameter_description": "Gage height, feet",
+     "parent_time_series_id": "f7386cb8955c4f569bf0c4999bd4758a",
+     "data_gap_interval": "PT1H12M",
+     "statistics_begin": null
+    },
+    "id": "15552d0f22b0408aab8280e951c22402",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "id": "15a0d7fd06c44c759f6a1cac19b997f8",
+     "unit_of_measure": "ft",
+     "parameter_name": "Gage height",
+     "parameter_code": "00065",
+     "statistic_id": "00003",
+     "last_modified": "2026-12-28T06:25:48.567502",
+     "begin": "1997-02-12T06:00:00+00:00",
+     "end": "2026-12-27T06:00:00+00:00",
+     "computation_period_identifier": "Daily",
+     "computation_identifier": "Mean",
+     "thresholds": [],
+     "sublocation_identifier": null,
+     "primary": "Primary",
+     "monitoring_location_id": "USGS-08159000",
+     "web_description": null,
+     "parameter_description": "Gage height, feet",
+     "parent_time_series_id": "d514b601680c44dcbe0a9776e4bf0cd3",
+     "data_gap_interval": null,
+     "statistics_begin": null
+    },
+    "id": "15a0d7fd06c44c759f6a1cac19b997f8",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "id": "578d0e43ecf144f8a4eede74da49fed5",
+     "unit_of_measure": "ft^3/s",
+     "parameter_name": "Discharge",
+     "parameter_code": "00060",
+     "statistic_id": "00002",
+     "last_modified": "2026-12-28T06:25:58.374742",
+     "begin": "2001-10-01T05:00:00+00:00",
+     "end": "2026-12-27T06:00:00+00:00",
+     "computation_period_identifier": "Daily",
+     "computation_identifier": "Min",
+     "thresholds": [],
+     "sublocation_identifier": null,
+     "primary": "Primary",
+     "monitoring_location_id": "USGS-08159000",
+     "web_description": null,
+     "parameter_description": "Discharge, cubic feet per second",
+     "parent_time_series_id": "d1ce331e7ea1497081d026c5789e55f7",
+     "data_gap_interval": null,
+     "statistics_begin": null
+    },
+    "id": "578d0e43ecf144f8a4eede74da49fed5",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "id": "9ac45c751b9d47a7bbcd937cf06a6054",
+     "unit_of_measure": "ft^3/s",
+     "parameter_name": "Discharge",
+     "parameter_code": "00060",
+     "statistic_id": "00011",
+     "last_modified": "2026-12-28T17:39:51.834255",
+     "begin": "2026-10-01T17:25:00+00:00",
+     "end": "2026-12-28T17:35:00+00:00",
+     "computation_period_identifier": "Points",
+     "computation_identifier": "Instantaneous",
+     "thresholds": [],
+     "sublocation_identifier": null,
+     "primary": null,
+     "monitoring_location_id": "USGS-08159000",
+     "web_description": "Secondary Sensor 5-Min Update",
+     "parameter_description": "Discharge, cubic feet per second",
+     "parent_time_series_id": "15552d0f22b0408aab8280e951c22402",
+     "data_gap_interval": null,
+     "statistics_begin": null
+    },
+    "id": "9ac45c751b9d47a7bbcd937cf06a6054",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "id": "aee5f6fbab9c4034bac4cbf11e55f9a8",
+     "unit_of_measure": "ft",
+     "parameter_name": "Gage height",
+     "parameter_code": "00065",
+     "statistic_id": "00002",
+     "last_modified": "2026-12-28T06:25:48.496470",
+     "begin": "1997-02-12T06:00:00+00:00",
+     "end": "2026-12-27T06:00:00+00:00",
+     "computation_period_identifier": "Daily",
+     "computation_identifier": "Min",
+     "thresholds": [],
+     "sublocation_identifier": null,
+     "primary": "Primary",
+     "monitoring_location_id": "USGS-08159000",
+     "web_description": null,
+     "parameter_description": "Gage height, feet",
+     "parent_time_series_id": "d514b601680c44dcbe0a9776e4bf0cd3",
+     "data_gap_interval": null,
+     "statistics_begin": null
+    },
+    "id": "aee5f6fbab9c4034bac4cbf11e55f9a8",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "id": "c9d5cf88634b48fa80306a12b7cbe745",
+     "unit_of_measure": "ft^3/s",
+     "parameter_name": "Discharge",
+     "parameter_code": "00060",
+     "statistic_id": "00003",
+     "last_modified": "2026-12-28T06:25:59.133492",
+     "begin": "1924-06-01T05:00:00+00:00",
+     "end": "2026-12-27T06:00:00+00:00",
+     "computation_period_identifier": "Daily",
+     "computation_identifier": "Mean",
+     "thresholds": [],
+     "sublocation_identifier": null,
+     "primary": "Primary",
+     "monitoring_location_id": "USGS-08159000",
+     "web_description": null,
+     "parameter_description": "Discharge, cubic feet per second",
+     "parent_time_series_id": "d1ce331e7ea1497081d026c5789e55f7",
+     "data_gap_interval": null,
+     "statistics_begin": null
+    },
+    "id": "c9d5cf88634b48fa80306a12b7cbe745",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "id": "d1ce331e7ea1497081d026c5789e55f7",
+     "unit_of_measure": "ft^3/s",
+     "parameter_name": "Discharge",
+     "parameter_code": "00060",
+     "statistic_id": "00011",
+     "last_modified": "2026-12-28T14:26:14.667877",
+     "begin": "1991-06-12T05:30:00+00:00",
+     "end": "2026-12-28T14:20:00+00:00",
+     "computation_period_identifier": "Points",
+     "computation_identifier": "Instantaneous",
+     "thresholds": [],
+     "sublocation_identifier": null,
+     "primary": "Primary",
+     "monitoring_location_id": "USGS-08159000",
+     "web_description": "Primary Sensor",
+     "parameter_description": "Discharge, cubic feet per second",
+     "parent_time_series_id": "d514b601680c44dcbe0a9776e4bf0cd3",
+     "data_gap_interval": "PT1H12M",
+     "statistics_begin": "1985"
+    },
+    "id": "d1ce331e7ea1497081d026c5789e55f7",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "id": "d514b601680c44dcbe0a9776e4bf0cd3",
+     "unit_of_measure": "ft",
+     "parameter_name": "Gage height",
+     "parameter_code": "00065",
+     "statistic_id": "00011",
+     "last_modified": "2026-12-28T17:25:17.200427",
+     "begin": "2007-10-01T06:00:00+00:00",
+     "end": "2026-12-28T17:20:00+00:00",
+     "computation_period_identifier": "Points",
+     "computation_identifier": "Instantaneous",
+     "thresholds": [
+      {
+       "Name": "Zero flow",
+       "Type": "None",
+       "Periods": [
+        {
+         "EndTime": "9999-12-31T23:59:59.9999999+00:00",
+         "StartTime": "0001-01-01T00:00:00.0000000+00:00",
+         "AppliedTime": "2024-10-18T12:44:46.3071349Z",
+         "SuppressData": false,
+         "ReferenceValue": 4.2,
+         "SecondaryReferenceValue": 4.3
+        }
+       ],
+       "Severity": 0,
+       "Description": "Unspecified threshold value",
+       "DisplayColor": "#990600",
+       "ReferenceCode": "AQUARIUS only",
+       "ProcessingOrder": "PostProcessing"
+      },
+      {
+       "Name": "Minimum recordable elevation = 3.5 ft",
+       "Type": "None",
+       "Periods": [
+        {
+         "EndTime": "9999-12-31T23:59:59.9999999+00:00",
+         "StartTime": "0001-01-01T00:00:00.0000000+00:00",
+         "AppliedTime": "2022-09-26T13:47:41.9604376Z",
+         "SuppressData": false,
+         "ReferenceValue": 3.5
+        }
+       ],
+       "Severity": 0,
+       "Description": "Display reference value",
+       "DisplayColor": "#990600",
+       "ReferenceCode": "NWISWeb ref level - Public",
+       "ProcessingOrder": "Suppression"
+      },
+      {
+       "Name": "CSG minimum elevation 13.07 ft",
+       "Type": "None",
+       "Periods": [
+        {
+         "EndTime": "9999-12-31T23:59:59.9999999+00:00",
+         "StartTime": "0001-01-01T00:00:00.0000000+00:00",
+         "AppliedTime": "2021-03-24T16:58:11.3993995Z",
+         "SuppressData": false,
+         "ReferenceValue": 13.07
+        }
+       ],
+       "Severity": 0,
+       "Description": "NWISWeb reference line displayed to USGS level users",
+       "DisplayColor": "#990600",
+       "ReferenceCode": "NWISWeb ref level - USGS",
+       "ProcessingOrder": "Suppression"
+      },
+      {
+       "Name": "NWS Flood Stage",
+       "Type": "None",
+       "Periods": [
+        {
+         "EndTime": "9999-12-31T23:59:59.9999999+00:00",
+         "StartTime": "2017-02-10T00:00:00.0000000-06:00",
+         "AppliedTime": "2017-05-16T20:55:11.5034833Z",
+         "SuppressData": false,
+         "ReferenceValue": 17
+        }
+       ],
+       "Severity": 0,
+       "Description": "Display reference value",
+       "DisplayColor": "#00CCFF",
+       "ReferenceCode": "NWISWeb ref level - Public",
+       "ProcessingOrder": "Suppression"
+      },
+      {
+       "Name": "HIGH check-bar elevation",
+       "Type": "ThresholdAbove",
+       "Periods": [
+        {
+         "EndTime": "9999-12-31T23:59:59.9999999+00:00",
+         "StartTime": "2017-02-10T00:00:00.0000000-06:00",
+         "AppliedTime": "2017-05-16T20:55:09.4787168Z",
+         "SuppressData": false,
+         "ReferenceValue": 50
+        }
+       ],
+       "Severity": 0,
+       "Description": "Unspecified threshold value",
+       "DisplayColor": "#FF9933",
+       "ReferenceCode": "AQUARIUS only",
+       "ProcessingOrder": "Suppression"
+      },
+      {
+       "Name": "Operational limit (minimum) below orifice elevation",
+       "Type": "ThresholdBelow",
+       "Periods": [
+        {
+         "EndTime": "9999-12-31T23:59:59.9999999+00:00",
+         "StartTime": "2017-02-10T00:00:00.0000000-06:00",
+         "AppliedTime": "2017-05-16T20:55:10.2754806Z",
+         "SuppressData": true,
+         "ReferenceValue": 3,
+         "SecondaryReferenceValue": 3.2
+        }
+       ],
+       "Severity": 0,
+       "Description": "Values below a specified threshold limit",
+       "DisplayColor": "#666666",
+       "ReferenceCode": "Operational limit - low-Public",
+       "ProcessingOrder": "Suppression"
+      },
+      {
+       "Name": "Operational limit (maximum) instrument shelf",
+       "Type": "ThresholdAbove",
+       "Periods": [
+        {
+         "EndTime": "9999-12-31T23:59:59.9999999+00:00",
+         "StartTime": "2017-02-10T00:00:00.0000000-06:00",
+         "AppliedTime": "2017-05-16T20:55:09.3292467Z",
+         "SuppressData": true,
+         "ReferenceValue": 53,
+         "SecondaryReferenceValue": 47.7
+        }
+       ],
+       "Severity": 0,
+       "Description": "Values above a specified threshold limit",
+       "DisplayColor": "#CCCCCC",
+       "ReferenceCode": "Operational limit - high-Public",
+       "ProcessingOrder": "Suppression"
+      }
+     ],
+     "sublocation_identifier": null,
+     "primary": "Primary",
+     "monitoring_location_id": "USGS-08159000",
+     "web_description": "Primary Sensor",
+     "parameter_description": "Gage height, feet",
+     "parent_time_series_id": "699704d6d4d441859f974d0318b1c73b",
+     "data_gap_interval": "PT1H12M",
+     "statistics_begin": "1997"
+    },
+    "id": "d514b601680c44dcbe0a9776e4bf0cd3",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "id": "e07c3bcadfd14a2c89b2a1e41ba81802",
+     "unit_of_measure": "ft^3/s",
+     "parameter_name": "Discharge",
+     "parameter_code": "00060",
+     "statistic_id": "00001",
+     "last_modified": "2026-12-28T06:25:58.361851",
+     "begin": "2001-10-01T05:00:00+00:00",
+     "end": "2026-12-27T06:00:00+00:00",
+     "computation_period_identifier": "Daily",
+     "computation_identifier": "Max",
+     "thresholds": [],
+     "sublocation_identifier": null,
+     "primary": "Primary",
+     "monitoring_location_id": "USGS-08159000",
+     "web_description": null,
+     "parameter_description": "Discharge, cubic feet per second",
+     "parent_time_series_id": "d1ce331e7ea1497081d026c5789e55f7",
+     "data_gap_interval": null,
+     "statistics_begin": null
+    },
+    "id": "e07c3bcadfd14a2c89b2a1e41ba81802",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "id": "e329dc6aa8ef4c33a4464c2244181930",
+     "unit_of_measure": "ft",
+     "parameter_name": "Gage height",
+     "parameter_code": "00065",
+     "statistic_id": "00001",
+     "last_modified": "2026-12-28T06:25:48.221207",
+     "begin": "1997-02-12T06:00:00+00:00",
+     "end": "2026-12-27T06:00:00+00:00",
+     "computation_period_identifier": "Daily",
+     "computation_identifier": "Max",
+     "thresholds": [],
+     "sublocation_identifier": null,
+     "primary": "Primary",
+     "monitoring_location_id": "USGS-08159000",
+     "web_description": null,
+     "parameter_description": "Gage height, feet",
+     "parent_time_series_id": "d514b601680c44dcbe0a9776e4bf0cd3",
+     "data_gap_interval": null,
+     "statistics_begin": null
+    },
+    "id": "e329dc6aa8ef4c33a4464c2244181930",
+    "geometry": null
+   }
+  ],
+  "numberReturned": 12,
+  "links": [],
+  "timeStamp": "2026-12-29T05:20:29.393388Z"
+ }
+}

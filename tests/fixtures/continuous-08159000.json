@@ -1,0 +1,300 @@
+{
+ "recorded": "2026-12-29",
+ "url": "https://api.waterdata.usgs.gov/ogcapi/v1/collections/continuous/items?f=json&monitoring_location_id=USGS-08159000&parameter_code=00060&time=2026-11-01T05:00:00Z/2026-11-01T05:59:59Z&properties=time_series_id,time,value,approval_status,qualifier&skipGeometry=true&limit=50000",
+ "body": {
+  "type": "FeatureCollection",
+  "features": [
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "9ac45c751b9d47a7bbcd937cf06a6054",
+     "time": "2026-11-01T05:00:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "4e6753aa-ae01-488e-8fae-527716883970",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "9ac45c751b9d47a7bbcd937cf06a6054",
+     "time": "2026-11-01T05:05:00+00:00",
+     "value": "1.07",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "0ad48ef9-cab0-4f3d-ac31-7670a034f342",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "9ac45c751b9d47a7bbcd937cf06a6054",
+     "time": "2026-11-01T05:10:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "79cb24a9-5f9f-43ed-877b-a24287d57a04",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "9ac45c751b9d47a7bbcd937cf06a6054",
+     "time": "2026-11-01T05:15:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "fcd77c15-7188-4be1-b3ad-ecf958d4c177",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "9ac45c751b9d47a7bbcd937cf06a6054",
+     "time": "2026-11-01T05:20:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "8ad5781e-39fa-4084-8d97-d9c56e7e34ce",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "9ac45c751b9d47a7bbcd937cf06a6054",
+     "time": "2026-11-01T05:25:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "b5703c71-9869-4229-a831-6593dec4c798",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "9ac45c751b9d47a7bbcd937cf06a6054",
+     "time": "2026-11-01T05:30:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "021a06bc-558b-429e-a8f9-a60b536aebec",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "9ac45c751b9d47a7bbcd937cf06a6054",
+     "time": "2026-11-01T05:35:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "f99ccf2b-a1f1-493f-84f7-e952f72da935",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "9ac45c751b9d47a7bbcd937cf06a6054",
+     "time": "2026-11-01T05:40:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "a35a2264-494d-45fb-8937-8bdead85b98b",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "9ac45c751b9d47a7bbcd937cf06a6054",
+     "time": "2026-11-01T05:45:00+00:00",
+     "value": "1.07",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "125ef0b0-5317-4342-b1ea-941957fc40b4",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "9ac45c751b9d47a7bbcd937cf06a6054",
+     "time": "2026-11-01T05:50:00+00:00",
+     "value": "1.07",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "8b2de7fd-a6ed-4909-8587-a2d69f34dbe1",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "9ac45c751b9d47a7bbcd937cf06a6054",
+     "time": "2026-11-01T05:55:00+00:00",
+     "value": "1.07",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "27f46403-91ec-43c2-865a-b0d32f50261b",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "d1ce331e7ea1497081d026c5789e55f7",
+     "time": "2026-11-01T05:00:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "c4851bed-dd6c-4056-874d-aac52f5b0c7c",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "d1ce331e7ea1497081d026c5789e55f7",
+     "time": "2026-11-01T05:05:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "2a9e7746-5b06-4b77-a2be-5d087a596018",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "d1ce331e7ea1497081d026c5789e55f7",
+     "time": "2026-11-01T05:10:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "30509cea-fcb7-4b7a-a450-d8cd0012de12",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "d1ce331e7ea1497081d026c5789e55f7",
+     "time": "2026-11-01T05:15:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "5bd364db-6a77-43ae-97f5-dbe43779c2ec",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "d1ce331e7ea1497081d026c5789e55f7",
+     "time": "2026-11-01T05:20:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "5b17fd10-6238-4bca-b2dd-568b276f00be",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "d1ce331e7ea1497081d026c5789e55f7",
+     "time": "2026-11-01T05:25:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "944667f5-b6a0-4b42-87ae-872d115d9378",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "d1ce331e7ea1497081d026c5789e55f7",
+     "time": "2026-11-01T05:30:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "15c2a496-1721-4de7-a3fe-24e9f2b20b8c",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "d1ce331e7ea1497081d026c5789e55f7",
+     "time": "2026-11-01T05:35:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "88119cd4-29d4-4867-bfda-6af6ad843a31",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "d1ce331e7ea1497081d026c5789e55f7",
+     "time": "2026-11-01T05:40:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "a388386d-3bd1-4bd3-a432-6ccb3dac996b",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "d1ce331e7ea1497081d026c5789e55f7",
+     "time": "2026-11-01T05:45:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "fe09dd8d-6f2c-4b09-901f-b902e0462583",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "d1ce331e7ea1497081d026c5789e55f7",
+     "time": "2026-11-01T05:50:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "7c7fc83d-c796-4561-a5ce-f2b8a81ab88a",
+    "geometry": null
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "time_series_id": "d1ce331e7ea1497081d026c5789e55f7",
+     "time": "2026-11-01T05:55:00+00:00",
+     "value": "1.18",
+     "approval_status": "Provisional",
+     "qualifier": null
+    },
+    "id": "30f17b83-e78a-4198-b10a-8721122dff98",
+    "geometry": null
+   }
+  ],
+  "numberReturned": 24,
+  "links": [],
+  "timeStamp": "2026-12-29T05:20:18.016591Z"
+ }
+}
