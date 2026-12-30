@@ -60,10 +60,11 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
-  # Runs last, so that whatever the daily run has is published first. Empty for a push.
+  # Runs last, so that whatever the daily run has is published first. A push does not
+  # update them, and GitHub counts the empty output it leaves as equal to '0'.
   daily-files-updated:
     needs: [build, deploy]
-    if: needs.build.outputs.updated == '0'
+    if: github.event_name != 'push' && needs.build.outputs.updated == '0'
     runs-on: ubuntu-latest
     steps:
       - run: |

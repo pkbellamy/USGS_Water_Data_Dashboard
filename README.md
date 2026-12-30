@@ -242,7 +242,7 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 
 ## Changelog
 
-### Unreleased — Audit backlog, part 1: map and sidebar
+### 2026-12-30 — Audit backlog, part 1: map and sidebar
 
 - Fixed: Answers that arrive after the map was closed no longer add duplicate gages, or build a hidden or second map
 - Fixed: Searching for a place clears the state filter, which left the map empty
