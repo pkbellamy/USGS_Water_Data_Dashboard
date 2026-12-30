@@ -6,7 +6,7 @@
 // API instead, and only for gages in view.
 
 import { STATE_FIPS } from '../constants.js';
-import { getFeatures, chunk, mapLimit } from './waterdata.js';
+import { getFeatures } from './waterdata.js';
 import { fetchSeries, sensorIdsOf } from './series.js';
 import { fetchPercentiles, percentilesForSensor, packPercentiles, unpackPercentiles } from './percentiles.js';
 import { readCache, writeCache } from './cache.js';
@@ -65,8 +65,7 @@ async function _fetchLatest(state, knownSensors) {
 
     // Where a gage has several sensors, show the same one that its chart shows first
     const unknown = chosen.filter(c => c.sensors.size > 1 && !knownSensors[c.siteId]?.[c.paramCode]).map(c => c.siteId);
-    const looked  = new Map((await mapLimit(chunk(unknown, 100), 2,
-        ids => fetchSeries(ids).catch(() => new Map()))).flatMap(found => [...found]));
+    const looked  = await fetchSeries(unknown).catch(() => new Map());
 
     return new Map(chosen.map(({ siteId, paramCode, sensors }) => {
         const order    = knownSensors[siteId]?.[paramCode] ?? sensorIdsOf(looked.get(siteId), paramCode);

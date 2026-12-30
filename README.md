@@ -250,6 +250,7 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 - Fixed: The app says so when a watchlist change could not be saved
 - Fixed: The star follows changes made in the watchlist panel (removing a gage, switching or deleting a list)
 - Fixed: Parameter names taken from saved data are escaped
+- Fixed: Requests for many gages with long site numbers, as in Florida, were refused because the address was too long
 - Added: A browser test of the main tasks, run with the unit tests on every pull request and before each deployment
 - Added: A check of the live site and the USGS APIs twice a day
 - Changed: Development packages updated; none has a known vulnerability. Vitest 5 needs Node.js 22.12 or later (not 23 or 25)

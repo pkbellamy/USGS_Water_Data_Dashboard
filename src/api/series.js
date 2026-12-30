@@ -2,7 +2,7 @@
 // USGS gives every sensor its own time series ID, and lists daily statistics such as
 // the daily mean as separate series that name the sensor they were computed from.
 
-import { getFeatures } from './waterdata.js';
+import { getFeatures, chunkIds, mapLimit } from './waterdata.js';
 
 /**
  * @typedef {{ id: string, label: string|null, primary: boolean, hasMean: boolean,
@@ -28,16 +28,17 @@ function _compareSensors(a, b) {
 
 /**
  * Look up the series of some sites.
- * @param {string[]} siteIds — e.g. ['USGS-03339000']; at most 100
+ * @param {string[]} siteIds — e.g. ['USGS-03339000']; sent in batches
  * @param {{ parameterCode?: string }} [filter]
  * @returns {Promise<Map<string, SiteSeries>>} keyed by site ID; sites without series are left out
  */
 export async function fetchSeries(siteIds, { parameterCode } = {}, options) {
-    const features = await getFeatures('time-series-metadata', {
-        monitoring_location_id: siteIds.join(','),
+    const batches  = chunkIds(siteIds, 100, encodeURIComponent(',').length);
+    const features = (await mapLimit(batches, 2, ids => getFeatures('time-series-metadata', {
+        monitoring_location_id: ids.join(','),
         ...(parameterCode && { parameter_code: parameterCode }),
         skipGeometry: true,
-    }, options);
+    }, options))).flat();
 
     const bySite = new Map();
     for (const { properties: p } of features) {

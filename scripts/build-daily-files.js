@@ -15,7 +15,7 @@ import { STATE_FIPS } from '../src/constants.js';
 import { listGages } from '../src/api/usgs.js';
 import { fetchSeries, sensorIdsOf } from '../src/api/series.js';
 import { fetchPercentiles, packPercentiles } from '../src/api/percentiles.js';
-import { chunk, mapLimit } from '../src/api/waterdata.js';
+import { mapLimit } from '../src/api/waterdata.js';
 
 const DISCHARGE   = '00060';
 const GAGE_HEIGHT = '00065';
@@ -38,8 +38,7 @@ export function dayRanges(days) {
 /** @returns {Promise<import('../src/api/dailyFile.js').DailyFile>} rejects if any request fails */
 export async function buildState(state, now, options) {
     const gages  = await listGages(state, options);
-    const series = new Map((await mapLimit(chunk(gages.map(g => g.id), 100), 2,
-        ids => fetchSeries(ids, {}, options))).flatMap(found => [...found]));
+    const series = await fetchSeries(gages.map(g => g.id), {}, options);
 
     const sensors = {}, flowSensors = new Map();
     for (const [siteId, site] of series) {
@@ -127,7 +126,7 @@ async function main(args) {
         } catch (error) {
             failed.push(state);
             console.log(`::warning::${state} kept its previous file, if any: ${error.message}`);
-            if (error.kind === 'rate-limit' || error.kind === 'denied') {
+            if (error.kind === 'rate-limit') {
                 failed.push(...states.slice(states.indexOf(state) + 1));
                 break;   // the remaining states would fail too
             }
