@@ -159,7 +159,16 @@
             <button id="watchlistDrawerClose" type="button" class="watchlist-drawer-close"
                     aria-label="Close watchlist">&#x2715;</button>
         </div>
+        <div id="watchlistNotice" class="watchlist-notice" role="status"></div>
         <div id="watchlistDrawerBody" class="watchlist-drawer-body"></div>
+        <div class="watchlist-drawer-footer">
+            <span>Lists are saved only in this browser.</span>
+            <button id="watchlistExport" type="button" class="watchlist-action-btn"
+                    title="Download all lists as a file">Export</button>
+            <button id="watchlistImport" type="button" class="watchlist-action-btn"
+                    title="Add the lists from an exported file">Import</button>
+            <input id="watchlistImportFile" type="file" accept=".json,application/json" hidden>
+        </div>
     </div>
     <div id="watchlistBackdrop" class="watchlist-backdrop" hidden></div>
 </body>

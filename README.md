@@ -81,7 +81,7 @@ npm run preview    # serve the dist/ build locally to verify
 ### Run tests
 
 ```bash
-npm test           # Vitest unit test suite (266 tests)
+npm test           # Vitest unit test suite
 ```
 
 ---
@@ -174,6 +174,13 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 - All series share the same date range; fetched in parallel
 - Removing a series requires two clicks — first click shows a 3-second "Remove?" confirmation state
 
+### Watchlists
+- Click ☆ next to "Station Information" to save the gage and parameter; open the lists with ☆ at the top of the sidebar
+- Several named lists, up to 20 gages each; load a saved gage, add it as a comparison, or drag to reorder
+- **Export** downloads all lists as a file, and **Import** adds the lists of such a file to the ones you have. Nothing is removed, and importing a file twice adds nothing twice
+- Lists are saved only in this browser (`localStorage`, `usgs_watchlist`), for this web address. Export them before clearing browser data or changing computers
+- If saved lists are damaged, the app shows what it can read and keeps a copy of the original (`usgs_watchlist_backup`), which you can download from the watchlist panel
+
 ### Export
 - **Export CSV** — site, parameter, `datetime_utc`, value, unit, qualifiers; in comparison mode a `series` column identifies each series
 - **Export JSON** — structured payload with site metadata, parameter metadata, and records array; in comparison mode a top-level array of series objects
@@ -234,6 +241,14 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 ---
 
 ## Changelog
+
+### Unreleased — Audit batch 4: safeguards
+
+- Added: Watchlists can be exported to a file and imported again
+- Added: A copy of damaged watchlist data is kept before it is replaced, and can be downloaded
+- Fixed: The app says so when a watchlist change could not be saved
+- Fixed: The star follows changes made in the watchlist panel (removing a gage, switching or deleting a list)
+- Fixed: Parameter names taken from saved data are escaped
 
 ### Unreleased — Audit batch 3: new USGS APIs
 

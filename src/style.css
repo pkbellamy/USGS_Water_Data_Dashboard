@@ -1545,6 +1545,45 @@ html, body {
     padding: 8px 0;
 }
 
+.watchlist-notice {
+    flex-shrink: 0;
+    background: #fef9e7;
+    color: #713f12;
+    font-size: 0.8em;
+    line-height: 1.45;
+}
+.watchlist-notice p {
+    margin: 0;
+    padding: 8px 14px;
+    border-bottom: 1px solid #fde68a;
+}
+.watchlist-notice button {
+    margin: 5px 6px 0 0;
+    padding: 3px 7px;
+    border: 1px solid #d6b656;
+    border-radius: 3px;
+    background: #ffffff;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.watchlist-drawer-footer {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    padding: 8px 14px;
+    border-top: 1px solid #dde3ed;
+    background: #f8fafc;
+}
+.watchlist-drawer-footer span {
+    flex: 1;
+    font-size: 0.75em;
+    color: #64748b;
+}
+.watchlist-action-btn:disabled { opacity: 0.5; cursor: default; }
+
 /* ─── Watchlist — entries ───────────────────────────────────────────────────── */
 .watchlist-empty {
     padding: 28px 18px;

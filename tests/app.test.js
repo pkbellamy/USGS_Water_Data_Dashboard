@@ -430,3 +430,44 @@ describe('when loading fails', () => {
         vi.restoreAllMocks();
     });
 });
+
+// ── Escaping and storage failures ─────────────────────────────────────────────
+
+describe('a parameter code that holds markup', () => {
+    const BAD = '<img src=x>';
+
+    it('is shown as text when the primary has no data', async () => {
+        serve({});
+        el('siteNumber').value = '111';
+        el('parameterSelect').disabled = false;
+        el('parameterSelect').add(new Option('Bad', BAD, true, true));
+        await clickLoad();
+        expect(text('chart')).toContain(BAD);
+        expect(el('chart').querySelector('img')).toBeNull();
+    });
+
+    it('is shown as text when a comparison fails', async () => {
+        serve({ '111|00060': response('111', '00060', [1, 2]) });
+        await mapCallbacks.onSelect('111');
+        await flush();
+        el('addSeriesBtn').click();
+        document.querySelector('.series-param-select').add(new Option('Bad', BAD));
+        const input = document.querySelector('.series-site-input'), select = document.querySelector('.series-param-select');
+        input.value = '222';  input.dispatchEvent(new Event('input'));
+        select.value = BAD;   select.dispatchEvent(new Event('change'));
+        await clickLoad();
+        expect(text('multipleSeriesNotice')).toContain(BAD);
+        expect(el('multipleSeriesNotice').querySelector('img')).toBeNull();
+    });
+});
+
+describe('watchlist star', () => {
+    it('says so when the gage could not be saved', async () => {
+        serve({ '111|00060': response('111', '00060', [1, 2]) });
+        await mapCallbacks.onSelect('111');
+        await flush();
+        localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+        el('watchlistStar').click();
+        expect(text('watchlistStar')).toBe('Not saved');
+    });
+});

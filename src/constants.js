@@ -116,6 +116,7 @@ export const PARAM_ACTIVE_DAYS = 30;
 export const RATE_LIMIT_PAUSE_MS = 5 * 60_000;
 export const STORAGE_KEY      = 'usgs_dashboard_settings';
 export const WATCHLIST_KEY    = 'usgs_watchlist';
+export const WATCHLIST_BACKUP_KEY = 'usgs_watchlist_backup';  // damaged watchlist data, kept as it was
 export const MAX_SERIES       = 10;
 export const MAX_CHART_UNITS  = 2;   // one per Y axis
 export const OSM_BASE_URL     = 'https://www.openstreetmap.org/';

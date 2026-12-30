@@ -1,11 +1,12 @@
 import { loadSettings, saveSettings } from './api/storage.js';
-import { loadWatchlistData, addEntryToActiveList, removeEntry, isInActiveList } from './api/watchlist.js';
+import { loadWatchlistData, addEntryToActiveList, removeEntry, isInActiveList, watchlistSaveFailed } from './api/watchlist.js';
 import { fetchSiteTimeSeries, fetchPercentileStats } from './api/usgs.js';
 import { RequestError } from './api/request.js';
 import { toChartSeries, usableSeries } from './utils/parse.js';
 import { validReadings } from './utils/stats.js';
 import { SERIES_COLORS, MAX_SERIES, MAX_CHART_UNITS, getParamName, getParamUnit } from './constants.js';
 import { escapeHtml } from './utils/format.js';
+import { triggerDownload } from './utils/download.js';
 import { toDay, zoneLabel } from './utils/timezone.js';
 
 import { renderChart, updateChartOverlays, clearChartState, resetZoom, zoomIn, zoomOut } from './ui/chart.js';
@@ -16,7 +17,7 @@ import {
 import { openBrowseMap, closeBrowseMap, zoomBrowseMapToState, clearSavedMapState } from './ui/browseMap.js';
 import {
     initWatchlistDrawer, openWatchlistDrawer, closeWatchlistDrawer, refreshWatchlistDrawer,
-    updateWatchlistStar, showWatchlistStarFull,
+    updateWatchlistStar, showWatchlistStarMessage,
 } from './ui/watchlistDrawer.js';
 import {
     getComparisonSeries, clearComparisonSeries,
@@ -72,13 +73,6 @@ function _chartOpts() {
         showBands: document.getElementById('showBands').checked,
         showStats: document.getElementById('showStats').checked,
     };
-}
-
-function triggerDownload(content, filename, mimeType) {
-    const url = URL.createObjectURL(new Blob([content], { type: mimeType }));
-    const a   = Object.assign(document.createElement('a'), { href: url, download: filename });
-    a.click();
-    URL.revokeObjectURL(url);
 }
 
 function exportCSV() {
@@ -237,7 +231,7 @@ function _parseFetchResults(settled, allRequests) {
         if (response.series.length === 0) {
             if (isPrimary) {
                 showErrorHtml(
-                    `No data available for site ${escapeHtml(sn)} with parameter ${getParamName(pc)}.<br><br>` +
+                    `No data available for site ${escapeHtml(sn)} with parameter ${escapeHtml(getParamName(pc))}.<br><br>` +
                     'Possible reasons: parameter not measured at this site, no data for the date range, or incorrect site number.'
                 );
                 return null;
@@ -284,7 +278,7 @@ function _renderLoadedData(parsedSeries, failedSeries, allRequests) {
     if (failedSeries.length > 0) {
         const descs = failedSeries.map(f => {
             const req = allRequests[f.idx];
-            return `${escapeHtml(req.siteNumber)} / ${getParamName(req.parameterCode)} (${escapeHtml(f.note)})`;
+            return `${escapeHtml(req.siteNumber)} / ${escapeHtml(getParamName(req.parameterCode))} (${escapeHtml(f.note)})`;
         });
         const noticeEl = document.getElementById('multipleSeriesNotice');
         noticeEl.className = 'info-notice';
@@ -582,6 +576,10 @@ function initMainPanelEvents() {
             const list  = data.lists.find(l => l.id === data.activeListId);
             const entry = list?.entries.find(en => en.siteId === siteId && en.paramCd === paramCd);
             if (entry) removeEntry(list.id, entry.id);
+            if (watchlistSaveFailed()) {
+                showWatchlistStarMessage('Not saved');
+                return;
+            }
         } else {
             // Add to active list
             const { result } = addEntryToActiveList({
@@ -590,9 +588,8 @@ function initMainPanelEvents() {
                 paramCd,
                 paramLabel: getParamName(paramCd),
             });
-            // If the list is full, give brief visual feedback on the star button
-            if (result === 'max_entries') {
-                showWatchlistStarFull();
+            if (result === 'max_entries' || result === 'save_failed') {
+                showWatchlistStarMessage(result === 'max_entries' ? 'Full' : 'Not saved');
                 return;
             }
         }
