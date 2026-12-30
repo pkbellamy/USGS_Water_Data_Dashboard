@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from 'vitest';
-import { buildConditionsPopup, buildLoadingPopup } from '../src/ui/browseMapPopup.js';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { buildConditionsPopup, buildLoadingPopup, runSearch } from '../src/ui/browseMapPopup.js';
+
+const cache = new Map();
+vi.mock('../src/api/cache.js', () => ({
+    readCache: async key => cache.get(key) ?? null, writeCache: async (key, value) => { cache.set(key, value); },
+}));
 
 const entry = extra => ({
     name: 'Test Creek', paramCode: '00060', value: 12.345, date: new Date('2026-07-01T06:05:00Z'), trend: 'rising',
@@ -33,5 +38,41 @@ describe('map popups', () => {
             show(html);
             expect(document.querySelector('img')).toBeNull();
         }
+    });
+});
+
+describe('the place search', () => {
+    const answer = results => ({ ok: true, json: async () => results });
+    const search = async query => {
+        const showPlace = vi.fn();
+        await runSearch({ value: query }, document.createElement('button'), showPlace, () => true);
+        return { showPlace, status: document.getElementById('browseMapStatus').textContent };
+    };
+    beforeEach(() => {
+        cache.clear();
+        document.body.innerHTML = '<div id="browseMapStatus"></div>';
+        vi.stubGlobal('fetch', vi.fn());
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('asks once for the same place', async () => {
+        fetch.mockResolvedValue(answer([{ display_name: 'Dover, Delaware', boundingbox: ['39.1', '39.2', '-75.6', '-75.5'] }]));
+        for (const query of ['Dover, DE', ' dover, de ']) {
+            const { showPlace, status } = await search(query);
+            expect(showPlace).toHaveBeenCalledWith([[39.1, -75.6], [39.2, -75.5]]);
+            expect(status).toBe('Showing: Dover, Delaware');
+        }
+        expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        ['no result', [], 'No results found'],
+        ['an unusable result', [{ display_name: 'x', boundingbox: ['a', 'b', 'c', 'd'] }], 'invalid coordinates'],
+    ])('reports %s and does not keep it', async (_, results, message) => {
+        fetch.mockResolvedValue(answer(results));
+        const { showPlace, status } = await search('Dover');
+        expect(showPlace).not.toHaveBeenCalled();
+        expect(status).toContain(message);
+        expect(cache.size).toBe(0);
     });
 });

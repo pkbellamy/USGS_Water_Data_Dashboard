@@ -3,7 +3,7 @@
 // Hovering a marker shows a popup with live current conditions and a
 // "Load Full Data" button that closes the overlay and triggers a data load.
 
-import { loadLeaflet } from './map.js';
+import L from './leaflet.js';
 import { escapeHtml } from '../utils/format.js';
 import { STATE_NAMES, CONDITION_COLORS } from '../constants.js';
 import { fetchSitesForState } from '../api/usgs.js';
@@ -114,7 +114,7 @@ let _stateGeoLayer     = null;  // Leaflet L.geoJSON layer — reset each close
 let _selectedStateFeat = null;  // currently highlighted GeoJSON feature layer
 let _stateSelectEl     = null;  // ref to the in-map state <select> element
 let _stateFilter       = null;  // active state code filter, or null = show all
-let _stateOnOpen       = null;  // state picked while the map library was still loading
+let _stateOnOpen       = null;  // state picked while the state outlines were still loading
 let _nameFilter        = '';    // active gage name/number query, or '' = no filter
 let _nameFilterTimer       = null;  // debounce setTimeout ID for name filter input
 let _viewportNotifyTimer   = null;  // debounce setTimeout ID for _notifyViewportSites
@@ -144,7 +144,7 @@ export function closeBrowseMap() {
         _loadHandler = null;
     }
     _resizeObserver?.disconnect();
-    _insetMaps.forEach(({ map }) => { map.remove(); });
+    _insetMaps.forEach(map => map.remove());
     _insetMaps    = [];
     _insetWrapper?.remove();
     _insetWrapper = null;
@@ -248,7 +248,6 @@ function _restoreMapPosition(initialCenter) {
 
 /** Add tile layer, plain/cluster layer groups, and state GeoJSON polygons to the map. */
 function _setupMapLayers() {
-    const L = window.L;
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
@@ -310,18 +309,10 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
     };
     container.addEventListener('click', _loadHandler);
 
-    try {
-        await loadLeaflet();
-    } catch (err) {
-        if (openId !== _openId) return;
-        statusEl.textContent = `Could not load the map: ${err.message}. Check your connection, then click Browse Map to try again.`;
-        return;
-    }
-
     await _loadStateGeoJson();
     if (openId !== _openId) return;   // closed or opened again meanwhile
 
-    _map = window.L.map('browseMapContainer', { zoomControl: true, attributionControl: true });
+    _map = L.map('browseMapContainer', { zoomControl: true, attributionControl: true });
 
     _setupMapLayers();
     _restoreMapPosition(initialCenter);
@@ -339,7 +330,6 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
 // ── Leaflet in-map controls ───────────────────────────────────────────────────
 
 function _addSearchControl() {
-    const L = window.L;
     const SearchControl = L.Control.extend({
         options: { position: 'topleft' },
         onAdd() {
@@ -371,7 +361,6 @@ function _showPlace(bounds) {
 }
 
 function _addStateControl() {
-    const L = window.L;
     const StateControl = L.Control.extend({
         options: { position: 'topright' },
         onAdd() {
@@ -395,7 +384,6 @@ function _addStateControl() {
 }
 
 function _addNameFilterControl() {
-    const L = window.L;
     const NameFilterControl = L.Control.extend({
         options: { position: 'topright' },
         onAdd() {
@@ -441,7 +429,6 @@ function _setNameFilter(query) {
 
 /** Streamflow-condition legend — bottom-right corner. Starts folded on narrow maps, which it would cover. */
 function _addLegend() {
-    const L = window.L;
     const LegendControl = L.Control.extend({
         options: { position: 'bottomright' },
         onAdd() {
@@ -484,7 +471,6 @@ function _toggleClustering(enable) {
     _map.addLayer(to);
 
     for (const [code, entry] of _siteIndex) {
-        if (!entry.marker) continue;
         from.removeLayer(entry.marker);
         if (_isVisible(code, entry)) to.addLayer(entry.marker);
     }
@@ -517,7 +503,6 @@ function _getStateCode(feature) {
  */
 function _addStateGeoLayer() {
     if (!_stateGeoJson || !_map) return;
-    const L = window.L;
     _stateGeoLayer = L.geoJSON(_stateGeoJson, {
         style: STATE_STYLE_DEFAULT,
         onEachFeature(feature, layer) {
@@ -565,7 +550,7 @@ function _highlightState(stateCode) {
         }
     } else if (_map && STATE_BOUNDS[stateCode]) {
         const [s, w, n, e] = STATE_BOUNDS[stateCode];
-        _stateHighlight = window.L.rectangle([[s, w], [n, e]], {
+        _stateHighlight = L.rectangle([[s, w], [n, e]], {
             color: '#2980b9', weight: 2, fillOpacity: 0.06, dashArray: '6, 5',
         }).addTo(_map);
     }
@@ -573,7 +558,7 @@ function _highlightState(stateCode) {
 
 function _updateInsetsVisibility() {
     if (!_map) return;
-    const conus = window.L.latLngBounds(CONUS_BOUNDS);
+    const conus = L.latLngBounds(CONUS_BOUNDS);
     const shouldShow = _map.getBounds().contains(conus) && !_stateFilter;
     if (shouldShow && !_insetWrapper) _createInsets();
     _insetWrapper?.classList.toggle('bm-insets-hidden', !shouldShow);
@@ -582,7 +567,6 @@ function _updateInsetsVisibility() {
 // ── AK / HI / PR inset maps ───────────────────────────────────────────────────
 
 function _createInsets() {
-    const L = window.L;
     const container = document.getElementById('browseMapContainer');
 
     _insetWrapper = document.createElement('div');
@@ -614,15 +598,6 @@ function _createInsets() {
 
         _insetWrapper.appendChild(insetDiv);
 
-        insetDiv.addEventListener('click', (e) => {
-            const btn = e.target.closest('[data-load-site]');
-            if (btn && _onSelect) {
-                const cb = _onSelect;
-                closeBrowseMap();
-                cb(btn.dataset.loadSite);
-            }
-        });
-
         L.DomEvent.disableClickPropagation(insetDiv);
         L.DomEvent.disableScrollPropagation(insetDiv);
 
@@ -652,7 +627,7 @@ function _createInsets() {
 
         iMap.on('click', () => _pickState(code));
 
-        _insetMaps.push({ map: iMap, code });
+        _insetMaps.push(iMap);
     });
 }
 
@@ -734,7 +709,7 @@ async function _loadVisibleStates() {
         _pendingStates.delete(code);
         _failedStates.delete(code);
         _loadedStates.add(code);
-        if (sites.length > 0) _addSitesToCluster(sites, null, code);
+        _addSites(sites, code);
         _updateStatusBar();
         _scheduleNotifyViewport();
 
@@ -811,11 +786,7 @@ async function _rateVisibleGages() {
 
 /** Returns true when the entry belongs to the active filter state, or when no state filter is set. */
 function _inFilterState(entry) {
-    if (!_stateFilter) return true;
-    if (entry.state) return entry.state === _stateFilter;
-    // Fallback: bounding box check for entries without a stored state code
-    const [s, w, n, e] = STATE_BOUNDS[_stateFilter];
-    return entry.lat >= s && entry.lat <= n && entry.lon >= w && entry.lon <= e;
+    return !_stateFilter || entry.state === _stateFilter;
 }
 
 /** Returns true when entry name or site code matches the active name query, or when no query is set. */
@@ -835,7 +806,6 @@ function _syncMarkerVisibility() {
     const activeLayer = _isClustering ? _clusterGroup : _plainLayer;
     if (!activeLayer) return;
     for (const [code, entry] of _siteIndex) {
-        if (!entry.marker) continue;
         const show    = _isVisible(code, entry);
         const inLayer = activeLayer.hasLayer(entry.marker);
         if ( show && !inLayer) activeLayer.addLayer(entry.marker);
@@ -871,7 +841,7 @@ function _updateStatusBar() {
     // Count markers: total in state (denominator) and matching both filters (numerator)
     let inState = 0, shown = 0;
     for (const [code, entry] of _siteIndex) {
-        if (!entry.marker || !_inFilterState(entry)) continue;
+        if (!_inFilterState(entry)) continue;
         inState++;
         if (_matchesNameFilter(code, entry)) shown++;
     }
@@ -883,7 +853,7 @@ function _updateStatusBar() {
     } else if (_stateFilter) {
         text = `Showing ${shown.toLocaleString()} gages in ${stateName}`;
     } else {
-        const grandTotal = [..._siteIndex.values()].filter(e => e.marker).length;
+        const grandTotal = _siteIndex.size;
         text = `Showing ${shown.toLocaleString()} of ${grandTotal.toLocaleString()} loaded gages matching '${_nameFilter}'`;
     }
 
@@ -953,65 +923,37 @@ function _notifyViewportSites() {
 
 // ── Marker management ─────────────────────────────────────────────────────────
 
-function _addSitesToCluster(sites, targetLayer = null, stateCode = null) {
-    const L = window.L;
-    // null = main map; resolve to the currently active layer (plain or cluster)
-    const isMain = targetLayer === null;
-    const target = targetLayer ?? (_isClustering ? _clusterGroup : _plainLayer);
+function _addSites(sites, stateCode) {
+    const target = _isClustering ? _clusterGroup : _plainLayer;
 
     sites.forEach(site => {
-        // All sites (main + inset) go into _siteIndex for condition tracking
-        if (!_siteIndex.has(site.code)) {
-            _siteIndex.set(site.code, {
-                id: site.id, name: site.name, lat: site.lat, lon: site.lon, zone: site.zone,
-                state: stateCode, condition: null, marker: null,
-            });
-        }
-        const entry = _siteIndex.get(site.code);
-
-        const col = CONDITION_COLORS['no-data'];
-        const m = L.circleMarker([site.lat, site.lon], {
-            radius: 6, fillColor: col.fill, color: col.border,
+        const { fill, border } = CONDITION_COLORS['no-data'];
+        const marker = L.circleMarker([site.lat, site.lon], {
+            radius: 6, fillColor: fill, color: border,
             weight: 1.5, opacity: 1, fillOpacity: 0.9,
         });
-        entry.marker = m;
-        // Immediately re-apply cached condition color if available from a prior load,
-        // so markers appear colored on re-open before the fresh fetch completes.
-        if (entry.condition) {
-            const cached = CONDITION_COLORS[entry.condition] ?? CONDITION_COLORS['no-data'];
-            m.setStyle({ fillColor: cached.fill, color: cached.border });
-        }
+        const entry = {
+            id: site.id, name: site.name, lat: site.lat, lon: site.lon, zone: site.zone,
+            state: stateCode, condition: null, marker,
+        };
+        _siteIndex.set(site.code, entry);
 
-        if (isMain) {
-            // Main map: hover to open shared popup; click to load site directly
-            m.on('mouseover', () => {
-                clearTimeout(_hoverTimer);
-                _showSitePopup(site.code, m);
-            });
-            m.on('mouseout', () => {
-                _hoverTimer = setTimeout(_closeHoverPopup, 300);
-            });
-            m.on('click', () => {
-                if (!_onSelect) return;
-                const cb = _onSelect;
-                closeBrowseMap();
-                cb(site.code);
-            });
-        } else {
-            // Inset maps: click to open popup (insets too small for reliable hover)
-            m.bindPopup(() => {
-                const e = _siteIndex.get(site.code);
-                return e?.condition != null
-                    ? buildConditionsPopup(site.code, e)
-                    : buildLoadingPopup(site);
-            }, { minWidth: 210, maxWidth: 300 });
-        }
+        // Hover to open the shared popup; click to load the site directly
+        marker.on('mouseover', () => {
+            clearTimeout(_hoverTimer);
+            _showSitePopup(site.code, marker);
+        });
+        marker.on('mouseout', () => {
+            _hoverTimer = setTimeout(_closeHoverPopup, 300);
+        });
+        marker.on('click', () => {
+            if (!_onSelect) return;
+            const cb = _onSelect;
+            closeBrowseMap();
+            cb(site.code);
+        });
 
-        if (isMain) {
-            if (_isVisible(site.code, entry)) target.addLayer(m);
-        } else {
-            target.addLayer(m);   // inset maps are never filtered
-        }
+        if (_isVisible(site.code, entry)) target.addLayer(marker);
     });
 }
 
@@ -1032,7 +974,6 @@ function _showSitePopup(siteCode, marker) {
     if (!_map) return;
     _popupSite = siteCode;
 
-    const L = window.L;
     if (!_activePopup) {
         _activePopup = L.popup({
             autoClose: false, closeButton: false, closeOnClick: false,
@@ -1071,10 +1012,8 @@ function _applyConditions(condData) {
         const entry = _siteIndex.get(code);
         if (!entry) continue;
         Object.assign(entry, data);
-        if (entry.marker) {
-            const col = CONDITION_COLORS[data.condition] ?? CONDITION_COLORS['no-data'];
-            entry.marker.setStyle({ fillColor: col.fill, color: col.border });
-        }
+        const col = CONDITION_COLORS[data.condition] ?? CONDITION_COLORS['no-data'];
+        entry.marker.setStyle({ fillColor: col.fill, color: col.border });
     }
     if (_activePopup && condData.has(_popupSite)) _activePopup.setContent(_popupHtml(_popupSite));
 }

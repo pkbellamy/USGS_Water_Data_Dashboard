@@ -4,7 +4,7 @@ A browser dashboard for exploring real-time and historical streamflow data from 
 
 **Live site:** https://pkbellamy.github.io/USGS_Water_Data_Dashboard/ (auto-deployed from `main` via GitHub Pages)
 
-**Current version:** 0.37 (2026-12-27)
+**Current version:** 0.38.0 (2026-12-30)
 
 ---
 
@@ -57,9 +57,9 @@ git push
 
 ## Requirements
 
-- **Node.js 22.12+, 24 or 26+** and **npm** (for the Vite dev server and build)
+- **Node.js 22.13+, 24 or 26+** and **npm** (for the Vite dev server and build)
 - A modern browser with JavaScript enabled — Chrome 80+, Firefox 75+, Safari 14+, or Edge 80+
-- An internet connection to fetch data from the USGS API (and to load Google Fonts / Leaflet map tiles)
+- An internet connection to fetch data from the USGS API and map tiles from OpenStreetMap
 
 ---
 
@@ -82,6 +82,7 @@ npm run preview    # serve the dist/ build locally to verify
 ### Run tests
 
 ```bash
+npm run lint       # ESLint
 npm test           # Vitest unit test suite
 npm run test:browser   # main tasks in Chrome, with the network faked
 ```
@@ -120,7 +121,7 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 - Default view: contiguous 48 states (CONUS fitBounds); Alaska, Hawaii, and Puerto Rico shown as interactive inset mini-maps (bottom-left row)
 - **Hover a marker** → popup with live current conditions: discharge value @ HH:MM TZ, relative time ("36 minutes ago"), percentile condition ("Much below normal for this day-of-year"), and trend (Rising / Remaining steady / Falling); popup stays open while hovering so **Load Full Data →** button remains clickable
 - **Color-coded markers** by streamflow percentile condition (USGS scheme): navy = **High** (above the record maximum for that day of year), blue = much above normal (>P90), teal = above normal (P76–P90), green = normal (P25–P75), orange = below normal (P10–P24), dark red = much below normal (<P10), maroon-black = **Low** (below the record minimum for that day of year), gold = not flowing, white = not ranked, gray = no recent data; a legend appears in the bottom-right corner of the map; colors populate asynchronously after markers load (parallel batch IV + stats fetch per state). Each state's markers appear as soon as that state's own request returns. **Not ranked:** a gage is left white when it has fewer than 20 years of data for the current calendar day (`MIN_RANK_YEARS` in `src/constants.js`) or no usable statistics; the same rule suppresses the condition label in the chart tooltip and stats panel
-- **Location search:** floating search box inside the map accepts city, town, state, or zip code and zooms to the result (Nominatim/OSM)
+- **Location search:** floating search box inside the map accepts city, town, state, or zip code and zooms to the result (Nominatim/OSM); results are kept in the browser for a week
 - **State selection:** click any state polygon directly on the map, or use the floating state dropdown (top-right), to zoom to that state, highlight its boundary with a dashed blue outline, populate the sidebar State and Gage dropdowns, and filter the map markers to show only that state's gages; state polygons show a light blue tint on hover for discoverability
 - **State marker filter:** selecting a state (by polygon click or either dropdown) hides all out-of-state gage markers — only the selected state's gages remain visible on the map; a red **"✕ Clear filter"** button appears in the status bar to restore all loaded markers and resume normal viewport mode
 - **Gage name filter:** a text input below the state dropdown filters visible markers in real time by gage name or site number (case-insensitive substring match, 250 ms debounce); a `×` button clears the filter instantly; composes with the state filter — narrows within whatever is currently visible; status bar shows "Showing N of M loaded gages matching '…'"
@@ -201,11 +202,11 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 | Library | Version | How loaded | Purpose |
 |---------|---------|------------|---------|
 | [D3.js](https://d3js.org/) | v7+ | npm (bundled by Vite) | Charts, scales, axes, zoom |
-| [Leaflet](https://leafletjs.com/) | 1.9.4 | CDN (lazy, on first map open) | Browse map + mini-map popover |
-| [Leaflet.markercluster](https://github.com/Leaflet/Leaflet.markercluster) | 1.5.3 | CDN (lazy, with Leaflet) | Gage marker clustering on browse map |
-| [Google Fonts](https://fonts.google.com/) | — | CDN (display only) | Inter, Courier Prime |
+| [Leaflet](https://leafletjs.com/) | 1.9.4 | npm (bundled) | Browse map + mini-map popover |
+| [Leaflet.markercluster](https://github.com/Leaflet/Leaflet.markercluster) | 1.5.3 | npm (bundled) | Gage marker clustering on browse map |
+| [Inter](https://rsms.me/inter/), [Courier Prime](https://quoteunquoteapps.com/courierprime/) | — | npm (`@fontsource`, bundled) | Fonts |
 
-> Google Fonts, Leaflet, and Leaflet.markercluster are cosmetic / on-demand. If unavailable, the browser falls back to system fonts and map features show an error — all chart and data features work normally.
+The build writes the licenses of all bundled packages to `third-party-licenses.txt`.
 
 ---
 
@@ -242,7 +243,17 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 
 ## Changelog
 
-### Unreleased — Audit backlog, part 2: chart
+### 0.38.0 — 2026-12-30 — Housekeeping
+
+This version also includes the audit batches and backlog parts below, all from 2026-12-30.
+
+- Changed: Leaflet, marker clustering and the fonts are part of the app instead of being loaded from jsDelivr and Google. The maps no longer fail when those services do, and visitors' browsers no longer contact them
+- Changed: Place searches are kept for a week, so repeating one sends no request
+- Added: MIT license, and the licenses of the bundled packages in `third-party-licenses.txt`
+- Added: ESLint, also run on every pull request; monthly Dependabot updates
+- Removed: Unused code, and the original single-file version (`usgs-streamflow-dashboard.html`), which remains in the git history
+
+### 2026-12-30 — Audit backlog, part 2: chart
 
 - Fixed: The chart and the map adjust when the window or the sidebar changes size; the chart keeps its zoom
 - Fixed: The zoom buttons, the mouse wheel and Reset no longer undo each other
@@ -458,7 +469,7 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 - Added: Vitest unit test suite (43 tests) covering format utilities, stats utilities, and USGS response parsing
 - Added: D3 v7 installed via npm (tree-shaken by Vite) instead of bundled inline
 - Sidebar: collapsible (toggle button) and resizable (drag handle)
-- The original `usgs-streamflow-dashboard.html` is preserved in the repo root for reference
+- The original `usgs-streamflow-dashboard.html` is preserved in the repo root for reference (until 0.38.0)
 - All v0.19 features are fully preserved in the modular version
 
 ### 0.19 — 2026-03-25 — Percentile axis fix, Show Bands toggle, and map features
@@ -638,23 +649,19 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 | ✅ Done | 0.25 | UX improvements (U2–U8) + map fixes: stream-only filter, consolidated popup, Back to Map |
 | ✅ Done | 0.26 | Layout fixes — pinned Load Data (U9), Back to Map in sidebar (U10), single-viewport chart (U11), compacted info/stats panels, SVG height fix |
 | ✅ Done | 0.27 | Browse map: hover popups with enhanced content (value/time/condition/trend), condition color scheme + legend, viewport cap raised to 500, Browse Map centers on selected gage |
-
-### Open bugs
-
-| ID | Description |
-|----|-------------|
-| U13 | Browse map marker colors all show gray — batch IV + daily-stats fetch is wired but `_applyConditionColors` is not updating markers; root cause undiagnosed |
+| ✅ Done | 0.28–0.29 | Browse map: marker colors fixed (U13) |
+| ✅ Done | 0.30–0.31 | Browse map: insets hide on zoom-in (U14), opt-in clustering (U15) |
+| ✅ Done | 0.32–0.33 | Browse map: click a state to select it, state filter |
+| ✅ Done | 0.34–0.35 | Browse map: saved position, gage name filter |
+| ✅ Done | 0.36 | Browse map: Shift+drag to zoom to an area |
+| ✅ Done | 0.37 | GitHub Pages deployment, condition accuracy |
+| ✅ Done | 0.38.0 | December 2026 audit: fixes, new USGS APIs, safeguards, housekeeping |
 
 ### Future features
 
 | Priority | Feature |
 |----------|---------|
-| Medium | **Click state on browse map** — overlay US state boundary GeoJSON; clicking a state highlights it and populates the sidebar State + Gage dropdowns (completes two-way map↔sidebar sync) |
-| Medium | **Rectangle area selection on browse map** — drag to draw a bounding box, zoom to area, sidebar gage list reflects visible gages (extends existing viewport→sidebar sync) |
-| Low | **Persist map center/zoom** — remember last browse map position in localStorage across sessions |
-| Low | **Search/filter gages by name** within browse map |
-| Low | **EnviroDIY Mayfly datalogger stations** — additional map/data layer alongside USGS gages; requires API investigation |
-| Low | Refactor `fetchData()` — currently ~200 lines; split into smaller functions (deferred due to regression risk) |
+| Low | **EnviroDIY Mayfly datalogger stations** — additional map/data layer alongside USGS gages; blocked, see [ENVIRODIY.md](ENVIRODIY.md) |
 
 ---
 
@@ -672,3 +679,9 @@ Readings are fetched live from the USGS Water Data APIs, directly from the brows
 | `https://nominatim.openstreetmap.org/search` | Geocoding — location search in the browse map (city/town/state/zip → coordinates) |
 
 See the [USGS Water Data API documentation](https://api.waterdata.usgs.gov/docs/) for API details and terms of use.
+
+---
+
+## License
+
+[MIT](LICENSE). USGS data is in the public domain. Map data is © OpenStreetMap contributors.

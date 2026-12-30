@@ -2,6 +2,7 @@
 
 import { escapeHtml, formatRelativeTime } from '../utils/format.js';
 import { toClock, zoneLabel } from '../utils/timezone.js';
+import { readCache, writeCache } from '../api/cache.js';
 import { getParamLabel, getParamUnit } from '../constants.js';
 import { CONDITION_DISPLAY } from '../utils/stats.js';
 
@@ -66,14 +67,31 @@ export function buildConditionsPopup(siteCode, entry) {
     </div>`;
 }
 
+const PLACE_MAX_AGE_MS = 7 * 86_400_000;
+
+/**
+ * Find a place by name. Answers are kept for a week, as the search service asks of its users.
+ * @returns {Promise<{ name: string, bounds: number[][] }>} bounds: [[south, west], [north, east]]
+ */
 async function _geocode(query) {
+    const key   = `place/${encodeURIComponent(query.toLowerCase())}`;
+    const saved = await readCache(key, PLACE_MAX_AGE_MS);
+    if (saved) return saved;
+
     const url = 'https://nominatim.openstreetmap.org/search?' +
         `format=json&limit=1&countrycodes=us&q=${encodeURIComponent(query)}`;
     const resp = await fetch(url, { headers: { 'Accept': 'application/json' } });
     if (!resp.ok) throw new Error(`Geocoder error (HTTP ${resp.status})`);
     const results = await resp.json();
     if (!results.length) throw new Error(`No results found for "${query}"`);
-    return results[0];
+
+    const bb = results[0].boundingbox;
+    if (!Array.isArray(bb) || bb.length < 4) throw new Error('Geocoder returned unexpected result format');
+    const [s, n, w, e] = bb.map(parseFloat);
+    if ([s, n, w, e].some(v => !isFinite(v))) throw new Error('Geocoder returned invalid coordinates');
+    const place = { name: results[0].display_name, bounds: [[s, w], [n, e]] };
+    writeCache(key, place);
+    return place;
 }
 
 /**
@@ -94,14 +112,10 @@ export async function runSearch(input, btn, showPlace, isOpen) {
     if (statusEl) statusEl.textContent = `Searching for "${query}"…`;
 
     try {
-        const result = await _geocode(query);
+        const place = await _geocode(query);
         if (!isOpen()) return;
-        const bb = result.boundingbox;
-        if (!Array.isArray(bb) || bb.length < 4) throw new Error('Geocoder returned unexpected result format');
-        const [s, n, w, e] = bb.map(parseFloat);
-        if ([s, n, w, e].some(v => !isFinite(v))) throw new Error('Geocoder returned invalid coordinates');
-        showPlace([[s, w], [n, e]]);
-        if (statusEl) statusEl.textContent = `Showing: ${result.display_name}`;
+        showPlace(place.bounds);
+        if (statusEl) statusEl.textContent = `Showing: ${place.name}`;
     } catch (err) {
         if (statusEl && isOpen()) statusEl.textContent = `Search: ${err.message}`;
     } finally {

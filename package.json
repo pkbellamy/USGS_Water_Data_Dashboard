@@ -1,7 +1,8 @@
 {
   "name": "usgs-water-dashboard",
-  "version": "0.20.0",
+  "version": "0.38.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,17 +10,23 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "lint": "eslint .",
     "test:browser": "vite build && playwright test"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.66.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
     "jsdom": "^29.0.1",
-    "leaflet": "^1.9.4",
-    "leaflet.markercluster": "^1.5.3",
     "vite": "^6.2.0",
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "d3": "^7.9.0"
+    "@fontsource/courier-prime": "^6.0.1",
+    "@fontsource/inter": "^6.0.2",
+    "d3": "^7.9.0",
+    "leaflet": "^1.9.4",
+    "leaflet.markercluster": "^1.5.3"
   }
 }

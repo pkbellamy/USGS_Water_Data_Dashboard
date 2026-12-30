@@ -8,7 +8,7 @@ This document covers everything needed to run, test, and build the application l
 
 | Requirement | Version | Check |
 |-------------|---------|-------|
-| Node.js | 22.12 or later, 24, or 26 or later | `node --version` |
+| Node.js | 22.13 or later, 24, or 26 or later | `node --version` |
 | npm | 10 or later (ships with Node 22) | `npm --version` |
 | Git | any modern version | `git --version` |
 
@@ -142,9 +142,17 @@ Opens the app with a clean state without affecting your normal saved settings.
 npm test
 ```
 
-Runs the full Vitest test suite (over 300 tests across the files in `tests/`). Tests run in Node.js, with jsdom for the UI — no browser or server required.
+Runs the full Vitest test suite (over 350 tests across the files in `tests/`). Tests run in Node.js, with jsdom for the UI — no browser or server required.
 
 No test contacts USGS. Some use responses recorded in `tests/fixtures/`. To record one again, delete it and run `python3 -I tests/fixtures/record.py`.
+
+### Linter
+
+```bash
+npm run lint
+```
+
+ESLint finds unused code and undefined names. The `test` check on pull requests runs it too.
 
 ### Watch mode (re-runs tests on file save)
 
@@ -186,6 +194,9 @@ dist/
   assets/
     index-[hash].js
     index-[hash].css
+    *.woff2                    # fonts
+  us-states.json
+  third-party-licenses.txt     # licenses of the bundled packages, made by vite.config.js
 ```
 
 The `dist/` directory is what gets deployed to production. It is listed in `.gitignore` and is not committed to the repository.
@@ -237,8 +248,12 @@ To send requests through a proxy, set `VITE_USGS_API_BASE` when building.
 ```
 USGS_Water_Data_Dashboard/
 ├── index.html              # App entry point
-├── vite.config.js          # Vite build + test config
+├── vite.config.js          # Vite build + test config, third-party license file
+├── eslint.config.js
 ├── package.json
+├── .github/                # Workflows and Dependabot
+├── public/
+│   └── us-states.json      # State outlines for the map
 ├── scripts/
 │   ├── build-daily-files.js  # Makes the daily map files, one per state
 │   ├── check-site.js         # Checks the live site and USGS, twice a day
@@ -247,6 +262,7 @@ USGS_Water_Data_Dashboard/
 │   ├── main.js             # Top-level orchestrator, DOMContentLoaded init
 │   ├── constants.js        # PARAMETERS, colors, limits, shared lookups
 │   ├── style.css           # All application styles
+│   ├── fonts.css           # Bundled fonts
 │   ├── api/
 │   │   ├── request.js      # Time limit, error messages, pause after a 429
 │   │   ├── waterdata.js    # Paged requests to the USGS Water Data APIs
@@ -263,7 +279,8 @@ USGS_Water_Data_Dashboard/
 │   │   ├── browseMapPopup.js  # Map popups and location search
 │   │   ├── chart.js        # D3 chart rendering
 │   │   ├── controls.js     # Sidebar controls and event listeners
-│   │   ├── map.js          # Mini-map + Leaflet CDN loader
+│   │   ├── leaflet.js      # Bundled Leaflet and marker clustering
+│   │   ├── map.js          # Mini-map
 │   │   ├── series.js       # Comparison series state management
 │   │   ├── stats.js        # Stats panel, site info, qualifier banners
 │   │   └── watchlistDrawer.js
@@ -279,6 +296,7 @@ USGS_Water_Data_Dashboard/
 ├── e2e/                    # Browser test (Playwright)
 ├── playwright.config.js
 ├── dist/                   # Build output (generated, not committed)
+├── LICENSE
 ├── README.md
 ├── DEVELOPMENT.md          # This file
 └── DEPLOYMENT.md
@@ -297,9 +315,12 @@ USGS_Water_Data_Dashboard/
 ### Prepare and verify a release
 
 ```bash
+npm run lint      # no errors
 npm test          # all tests green
 npm run build     # produce dist/
 npm run preview   # verify at localhost:4173
 ```
+
+For a new version, update `version` in `package.json`, and the current version and changelog in the README.
 
 Then commit to a branch, push it and open a pull request into `main`. When the `test` check passes, merge it; that deploys the site automatically (see DEPLOYMENT.md).
