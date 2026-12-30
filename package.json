@@ -27,6 +27,6 @@
     "@fontsource/inter": "^6.0.2",
     "d3": "^7.9.0",
     "leaflet": "^1.9.4",
-    "leaflet.markercluster": "^1.5.3"
+    "leaflet.markercluster": "^2.0.0"
   }
 }
