@@ -1,0 +1,32 @@
+name: Check the live site
+
+# A failed run is the alert: GitHub emails the person who last changed the schedule below.
+
+on:
+  schedule:
+    - cron: '47 3,15 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: monitor
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: node scripts/check-site.js "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/"
+        env:
+          USGS_API_KEY: ${{ secrets.USGS_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}

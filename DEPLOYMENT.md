@@ -10,7 +10,9 @@ This document covers all production deployment paths for the application. For lo
 |---|---|
 | **Live URL** | https://pkbellamy.github.io/USGS_Water_Data_Dashboard/ |
 | **Host** | GitHub Pages (Source: GitHub Actions) |
-| **Workflow** | `.github/workflows/deploy.yml` — on every push to `main`, and once a day: `npm ci` → `npm test` → `npm run build` → daily map files → publish `dist/` (a failing test blocks the deploy) |
+| **Workflow** | `.github/workflows/deploy.yml` — on every push to `main`, and once a day: tests (`test.yml`) → `npm run build` → daily map files → publish `dist/` (a failing test blocks the deploy) |
+| **Tests** | `.github/workflows/test.yml` — unit and browser tests, on every pull request and before each deploy |
+| **Monitoring** | `.github/workflows/monitor.yml` — twice a day, see [Monitoring](#monitoring) |
 | **Secret** | `USGS_API_KEY` — used only by the daily run, see [Daily map files](#daily-map-files) |
 | **Base path** | `vite.config.js` sets `base` to `/USGS_Water_Data_Dashboard/` (project sites are served from a subpath). Override with `VITE_BASE=/` when building for root hosting, e.g. a custom domain or Netlify/Cloudflare. |
 | **Status** | `gh run list --limit 5`, or the repo's **Actions** tab |
@@ -27,7 +29,26 @@ Setup, once: get a [free key](https://api.waterdata.usgs.gov/signup/), then run 
 
 - Every deployment first copies the files that are live. A state that fails, or that suddenly has far fewer gages, keeps its last good file.
 - States that were not updated are listed as warnings on the workflow run. The run itself still succeeds.
-- GitHub turns off scheduled runs after 60 days without activity in the repository. Turn them on again in the **Actions** tab.
+- GitHub turns off scheduled runs after 60 days without activity in the repository. Turn them on again in the **Actions** tab. The monitor warns after 50 days.
+
+### Monitoring
+
+`monitor.yml` runs `scripts/check-site.js` twice a day. It checks that:
+
+- the page, its script and its stylesheet load
+- every state has a daily map file less than 3 days old
+- USGS still answers with recent readings, percentiles and a gage list, and lets browsers read them
+- the daily run is on, and the repository has had activity in the last 50 days
+
+A check that fails is repeated after a minute. If it fails again, the run fails, and GitHub emails the person who last changed the schedule in `monitor.yml` (if their notification settings allow it). Scheduled checks only run from `main`. To run one by hand: `gh workflow run monitor.yml`, or `node scripts/check-site.js <site URL>`.
+
+### Rolling back
+
+1. Find the last good deployment: `gh run list --workflow deploy.yml`.
+2. For the quickest fix, build and publish it again: `gh run rerun <run ID>`. GitHub allows this for 30 days after the run.
+3. Then undo the bad change on `main` with `git revert <commit>` and push. Otherwise the next daily run publishes it again.
+
+Versions from before audit batch 3 use `waterservices.usgs.gov`, which USGS shuts down on 2027-02-22. Do not go back to one of those after 2027-01-25, when its answers become too slow.
 
 ---
 
@@ -695,6 +716,7 @@ GitHub Pages serves only static files. A backend addition requires migration. Be
 | `npm ci` | Clean install from lockfile (use in CI) |
 | `npm install` | Install/update deps (use locally) |
 | `npm test` | Run unit tests |
+| `npm run test:browser` | Build, then run the browser test in Chrome |
 | `npm run dev` | Start Vite dev server (localhost:5173) |
 | `npm run build` | Compile and bundle to `dist/` |
 | `npm run preview` | Serve `dist/` locally (localhost:4173) |

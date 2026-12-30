@@ -8,8 +8,8 @@ This document covers everything needed to run, test, and build the application l
 
 | Requirement | Version | Check |
 |-------------|---------|-------|
-| Node.js | 18 or later | `node --version` |
-| npm | 9 or later (ships with Node 18) | `npm --version` |
+| Node.js | 22.12 or later, 24, or 26 or later | `node --version` |
+| npm | 10 or later (ships with Node 22) | `npm --version` |
 | Git | any modern version | `git --version` |
 
 Node.js can be installed from [nodejs.org](https://nodejs.org/) or via a version manager like `nvm` (`nvm install --lts`).
@@ -160,6 +160,14 @@ Useful when actively writing or modifying utility/parse logic.
 npm test -- tests/parse.test.js
 ```
 
+### Browser test
+
+```bash
+npm run test:browser
+```
+
+Builds the app and runs the main tasks in your installed Chrome with Playwright: load a gage, compare two, pick one from the map, move a watchlist, and use the app at phone size. `e2e/fakeNetwork.js` answers all requests, so it sends USGS nothing. Any other outside request fails the test.
+
 ---
 
 ## Production Build (local verification)
@@ -233,6 +241,7 @@ USGS_Water_Data_Dashboard/
 ├── package.json
 ├── scripts/
 │   ├── build-daily-files.js  # Makes the daily map files, one per state
+│   ├── check-site.js         # Checks the live site and USGS, twice a day
 │   └── compare-old-new.mjs   # Compares the old and new USGS services (until 2027-02-22)
 ├── src/
 │   ├── main.js             # Top-level orchestrator, DOMContentLoaded init
@@ -259,6 +268,7 @@ USGS_Water_Data_Dashboard/
 │   │   ├── stats.js        # Stats panel, site info, qualifier banners
 │   │   └── watchlistDrawer.js
 │   └── utils/
+│       ├── download.js     # Offers text as a file
 │       ├── format.js       # escapeHtml, formatRelativeTime
 │       ├── parse.js        # Readings → chart series
 │       ├── stats.js        # Trend, conditions, percentile bands
@@ -266,6 +276,8 @@ USGS_Water_Data_Dashboard/
 ├── tests/                  # One file per module, plus app.test.js for main.js
 │   ├── helpers.js          # Stand-ins for the page, localStorage and USGS
 │   └── fixtures/           # Recorded USGS responses
+├── e2e/                    # Browser test (Playwright)
+├── playwright.config.js
 ├── dist/                   # Build output (generated, not committed)
 ├── README.md
 ├── DEVELOPMENT.md          # This file

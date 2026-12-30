@@ -56,7 +56,7 @@ git push
 
 ## Requirements
 
-- **Node.js 18+** and **npm** (for the Vite dev server and build)
+- **Node.js 22.12+, 24 or 26+** and **npm** (for the Vite dev server and build)
 - A modern browser with JavaScript enabled — Chrome 80+, Firefox 75+, Safari 14+, or Edge 80+
 - An internet connection to fetch data from the USGS API (and to load Google Fonts / Leaflet map tiles)
 
@@ -82,6 +82,7 @@ npm run preview    # serve the dist/ build locally to verify
 
 ```bash
 npm test           # Vitest unit test suite
+npm run test:browser   # main tasks in Chrome, with the network faked
 ```
 
 ---
@@ -249,6 +250,9 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 - Fixed: The app says so when a watchlist change could not be saved
 - Fixed: The star follows changes made in the watchlist panel (removing a gage, switching or deleting a list)
 - Fixed: Parameter names taken from saved data are escaped
+- Added: A browser test of the main tasks, run with the unit tests on every pull request and before each deployment
+- Added: A check of the live site and the USGS APIs twice a day
+- Changed: Development packages updated; none has a known vulnerability. Vitest 5 needs Node.js 22.12 or later (not 23 or 25)
 
 ### Unreleased — Audit batch 3: new USGS APIs
 
