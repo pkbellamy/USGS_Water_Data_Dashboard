@@ -4,7 +4,7 @@
 - **Date saved:** 2026-12-28
 - **Command:** `/code-review high --include-nits --include-pre-existing --max-findings all src/`
 - **Total:** 64 findings: 46 pre-existing bugs and 18 nits
-- **Status:** all open. The findings have not been independently verified, so confirm each one before fixing it.
+- **Status (2026-12-30):** kept as the original record. Many of these are fixed and live. [The remediation plan](audit-findings-remediation-plan.md) checked them, merged them with the audit and tracks what is open; its "Sources" columns use these numbers (CR1 to CR64).
 
 Findings are in the order the review reported them. Line numbers refer to the commit above.
 

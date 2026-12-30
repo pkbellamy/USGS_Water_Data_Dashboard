@@ -637,11 +637,11 @@ All workflow examples above run `npm test` before the build step. A failed test 
 ### Protect the main branch
 
 In GitHub → **Settings → Branches → Add branch protection rule** for `main`:
-- Require pull request reviews before merging
-- Require status checks to pass (your deploy workflow)
+- Require a pull request before merging
+- Require status checks to pass
 - Disallow force-pushes
 
-This ensures every change to production went through a PR and passed tests.
+This project has had these rules since 2026-12-30. The required check is `test`, from `test.yml`. No reviewer is required, and admins can bypass the rules. Dependabot alerts and security updates, secret scanning and push protection are also on.
 
 ### Use environment-specific branches (optional)
 

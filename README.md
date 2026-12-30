@@ -12,6 +12,7 @@ A browser dashboard for exploring real-time and historical streamflow data from 
 
 - **[DEVELOPMENT.md](DEVELOPMENT.md)** — dev server start/stop/HMR, testing, building, project structure
 - **[DEPLOYMENT.md](DEPLOYMENT.md)** — production hosting (GitHub Pages, Netlify, Cloudflare, AWS), CI/CD, security headers, custom domains
+- **[audit-findings-remediation-plan.md](audit-findings-remediation-plan.md)** — December 2026 audit: what was fixed, what is still open
 - **[ENVIRODIY.md](ENVIRODIY.md)** — research notes on integrating EnviroDIY / Monitor My Watershed as an additional map layer (currently blocked on CORS; revisit when a formal API ships)
 
 ---
@@ -243,7 +244,7 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 
 ## Changelog
 
-### Unreleased — Audit batch 4: safeguards
+### 2026-12-30 — Audit batch 4: safeguards
 
 - Added: Watchlists can be exported to a file and imported again
 - Added: A copy of damaged watchlist data is kept before it is replaced, and can be downloaded
@@ -255,7 +256,7 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 - Added: A check of the live site and the USGS APIs twice a day
 - Changed: Development packages updated; none has a known vulnerability. Vitest 5 needs Node.js 22.12 or later (not 23 or 25)
 
-### Unreleased — Audit batch 3: new USGS APIs
+### 2026-12-30 — Audit batch 3: new USGS APIs
 
 - Changed: All data comes from the USGS Water Data APIs, because USGS shuts down `waterservices.usgs.gov` on 2027-02-22
 - **Changed: The CSV time column is now `datetime_utc` instead of `datetime`, and holds UTC times.** Scripts that read the old column need updating
@@ -266,7 +267,7 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 - Fixed: The map tells apart failed requests, missing data and gages that cannot be ranked, and tries failed ones again when it moves; reverse flow is labelled
 - Removed: The Additional Parameters panel, which could never appear
 
-### Unreleased — Audit batch 2: blocked tasks
+### 2026-12-30 — Audit batch 2: blocked tasks
 
 - Fixed: On phones, Load Data and the map are both on screen; the map legend starts folded, the inset maps are hidden and the map controls are smaller
 - Fixed: A gage picked from either list can be loaded again and is restored after a refresh
@@ -277,7 +278,7 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 - Fixed: Maps can be opened again after a failed Leaflet download
 - Fixed: Keyboard focus no longer enters the closed watchlist drawer
 
-### Unreleased — Audit batch 1: wrong data
+### 2026-12-30 — Audit batch 1: wrong data
 
 - Fixed: Panning the browse map no longer changes the gage selected in the sidebar; a selected gage that leaves the view stays in the list
 - Fixed: A gage is never rated against the previous gage's percentiles, and old statistics no longer appear beside an error

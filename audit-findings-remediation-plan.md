@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-28
 - **Code reviewed:** `src/` as of `827ea73` on `review-full-audit` (unchanged since `3e6f10c`)
-- **Status:** batches 1 and 2 are done on the local branches `fix-batch-1-wrong-data` and `fix-batch-2` (not merged or deployed). Batch 3 is done on `fix-batch-3` and batch 4, except the GitHub settings, on `fix-batch-4` (neither merged nor live). **To resume, see [Next steps](#next-steps).**
+- **Status (2026-12-30):** all four batches are done and live. What remains is a short list for the owner and the backlog. **To resume, see [Next steps](#next-steps).**
 
 This document merges three reports into one deduplicated list, ordered by risk to users:
 
@@ -14,6 +14,8 @@ This document merges three reports into one deduplicated list, ordered by risk t
 | F1 | Claude Security scan, `CLAUDE-SECURITY-20261229-004434/` (1 finding; the folder is not tracked in git) |
 
 ## Summary
+
+*Written before the work began. For the current state, see [Next steps](#next-steps).*
 
 - **Most urgent:** USGS shuts down the service behind all of the app's data on February 22, 2027. From January 25, a 30-second delay per request matches the app's own timeout, so charts should stop loading.
 - **Next:** several bugs show wrong data without any warning, and others block main tasks.
@@ -33,22 +35,32 @@ This document merges three reports into one deduplicated list, ordered by risk t
 
 ## Next steps
 
-As of 2026-12-29. All work is in local commits; nothing has been pushed.
-
-**Claude, next session:** help the owner go live (below). After that, the backlog.
+As of 2026-12-30. Batches 1 to 4 went live with pull request #1, and a fix for long USGS queries with #2. The daily run then made the map files for all 52 areas, and the site check passed.
 
 **Owner:**
-1. Now: reply to the USGS email with question 3 from `usgs-rate-limit-email.txt` (early 429 errors). Also ask whether one key may serve a public app through a proxy.
-2. By about January 11: check for a USGS reply. Go live without a proxy unless one of the conditions in [Rate limits and API key](#rate-limits-and-api-key) is met.
-3. **Before January 25:** approve pushing and merging batches 1 to 4, so batch 3 is live. `fix-batch-4` contains all of them.
-4. Right after merging: run `gh workflow run deploy.yml` and look for warnings about states that were not updated. This run also shows how USGS treats several hundred requests with a key.
-5. When that run has finished, run `gh workflow run monitor.yml`. It should pass; before then it reports the daily files as missing.
-6. Approve the GitHub settings in step 6 of [Batch 4](#batch-4-safeguards).
-7. Update any scripts that read the CSV `datetime` column; it is now `datetime_utc`.
+
+| | Action | When |
+|---|---|---|
+| [ ] | Update any scripts that read the CSV `datetime` column; it is now `datetime_utc` | Now |
+| [ ] | Make sure GitHub emails you about failed Actions runs (personal notification settings). Without this, the site check can fail unnoticed. | Now |
+| [ ] | Send USGS question 3 from `usgs-rate-limit-email.txt` (early 429 errors), and ask whether one key may serve a public app through a proxy | Now |
+| [ ] | Look for a reply from USGS, and add a proxy only if a condition in [Rate limits and API key](#rate-limits-and-api-key) is met | About January 11 |
+| [ ] | Decide whether the rules for `main` should apply to you too. As an admin you can bypass them. | Any time |
+| [ ] | Confirm or reverse the deletion of the additional parameters panel, and choose a license (see [Decisions needed](#decisions-needed)) | Any time |
+
+**Claude, next session:**
+
+| | Action | When |
+|---|---|---|
+| [ ] | Check that the daily run and the site check have also worked on their schedule. So far both have only been started by hand. | Next session |
+| [ ] | Work through the [backlog](#backlog) | After that |
+| [ ] | Delete `scripts/compare-old-new.mjs` | After 2027-02-22, when the old service is gone |
 
 ---
 
 ## Critical and high
+
+*All of these are fixed and live. The texts describe the app as it was on 2026-12-28.*
 
 ### 1. All data comes from a USGS service that is shutting down
 **Critical** · Sources: A1 · Check: Live, Read · Batch 3
@@ -195,6 +207,8 @@ USGS says delays may be adjusted, but does not expect to move the February 22 da
 
 ## Medium
 
+*Items with a batch number are fixed and live. See the [backlog](#backlog) for the others. The same goes for the Low table.*
+
 | # | Problem | Where | Fix | Sources | Check | Batch |
 |---|---|---|---|---|---|---|
 | 15 | Times and dates are wrong or unlabelled: tooltips show the viewer's time with the gage's offset, presets use UTC dates, CSV times are unlabelled UTC, popups show EST for summer CDT | `src/ui/chart.js:20, 150`; `src/ui/controls.js:35-49`; `src/main.js:92`; `src/ui/browseMapPopup.js:24` | Show one stated time zone; build dates from local values; rename the CSV column `datetime_utc` (**affects anyone parsing the CSV**) | CR7, 21, 38, 53, B11 | Read | 3 |
@@ -235,7 +249,7 @@ USGS says delays may be adjusted, but does not expect to move the February 22 da
 | 43 | Large modules with shared state, inconsistent versions and docs, no license | `src/ui/browseMap.js`, `src/main.js`, docs | Refactor only after tests exist; refresh docs; choose a license | C2, C4 | Report | Backlog |
 | 44 | **Unconfirmed:** percentiles may come from the wrong sensor. The code overwrites by date, but the 3 sites checked have one series each. | `src/utils/parse.js:114`; `src/ui/browseMapConditions.js:120` | Group statistics by series during the migration | CR42, S3 | Live | 3 |
 
-**Still unconfirmed:** S2 (percentiles may fail from January 11) and S5 (large states may trigger rate limits). The migration replaces both request paths.
+**S2 and S5:** S2 (percentiles may fail from January 11) no longer applies, because the app has left the old service. S5 (large states may trigger rate limits) was not confirmed. The daily files make it less likely.
 
 ---
 
@@ -255,11 +269,11 @@ Each batch gets its own commits. Each behavior fix gets a test that fails before
 
 | Batch | Items | Timing |
 |---|---|---|
-| 1. Wrong data (**done**) | 2, 3, 4, 5, 6, 7, 21 | First |
-| 2. Blocked tasks (**done**) | 8, 9, 10, 11, 12, 13, 17, 18, 25 | Before January 11 |
-| 3. USGS migration (**written, not live**) | 1, 14, 15, 16, 27, 44 | **Live before January 25** |
-| 4. Safeguards (**written, not live**; step 6 open) | 20, 28, 29, 30, 38, 39 | Watchlist export before any change of web address |
-| Backlog | 19, 22, 23, 24, 26, 31, 33–37, 40–43 | After the migration |
+| 1. Wrong data (**live**) | 2, 3, 4, 5, 6, 7, 21 | First |
+| 2. Blocked tasks (**live**) | 8, 9, 10, 11, 12, 13, 17, 18, 25 | Before January 11 |
+| 3. USGS migration (**live**) | 1, 14, 15, 16, 27, 44 | **Live before January 25** |
+| 4. Safeguards (**live**) | 20, 28, 29, 30, 32, 38, 39 | Watchlist export before any change of web address |
+| [Backlog](#backlog) (**open**) | 19, 22, 23, 24, 26, 31, 33–37, 40–43 | After the migration |
 
 ### Batch 1: wrong data
 
@@ -300,14 +314,14 @@ Mostly small fixes in `main.js`, `chart.js`, `controls.js` and `series.js` that 
 
 ### Batch 3: USGS migration
 
-**Status:** written and tested on `fix-batch-3` on 2026-12-29; **not merged or live**. The map (Delaware, with and without its daily file), a chart, the sensor buttons and the CSV were checked in Chrome. Not checked: comparison charts with real data, other states in the browser, and the scheduled workflow, which can only run from `main`.
+**Status:** live since 2026-12-30. On the live site, the Delaware map, a chart with statistics and a comparison of two gages were checked in Chrome with real data. Before that, the sensor buttons and the CSV were checked locally. Not checked in a browser: other states with real data.
 
-**Before it goes live:**
+**Going live:**
 1. Decided 2026-12-29: go live without a proxy, despite the unreliable limit (next paragraph).
-2. Done 2026-12-29: the owner saved the key as the `USGS_API_KEY` secret. The first daily run will show whether it works.
-3. After merging, run `gh workflow run deploy.yml` and look for warnings about states that were not updated.
+2. Done 2026-12-29: the owner saved the key as the `USGS_API_KEY` secret. USGS refused that one with a 403; the key saved on 2026-12-30 works.
+3. Done 2026-12-30: the daily run made all 52 files in about 6 minutes, without reaching the limit of the key. Two earlier runs failed, because of the first key and of long queries (see the findings below).
 
-**The limit without a key is unreliable.** The published limit is 1,000 requests an hour, but on 2026-12-28 USGS refused requests after roughly 125 in an hour, and later after only a few. The address of the API leads to several servers that seem to count separately: within seconds, some refused (`x-ratelimit-remaining: 0`, `retry-after` from 18 to 2,341 seconds) while others answered. The cause is not known. The owner reconsidered a proxy because of this and decided to launch without one (see [Rate limits and API key](#rate-limits-and-api-key)). Question 3 in the draft email asks about it, but has not been sent. After a 429 the app sends nothing for 5 minutes, although another server might have answered. Browsers cannot read `retry-after`.
+**The limit without a key is unreliable.** The published limit is 1,000 requests an hour, but on 2026-12-28 USGS refused requests after roughly 125 in an hour, and later after only a few. The address of the API leads to several servers that seem to count separately: within seconds, some refused (`x-ratelimit-remaining: 0`, `retry-after` from 18 to 2,341 seconds) while others answered. The cause is not known. The owner reconsidered a proxy because of this and decided to launch without one (see [Rate limits and API key](#rate-limits-and-api-key)). Question 3 in the draft email asks about it, but had not been sent as of 2026-12-30. After a 429 the app sends nothing for 5 minutes, although another server might have answered. Browsers cannot read `retry-after`.
 
 **Requests measured in Chrome:** Delaware map, 5 without the daily file and 1 with it. One chart, 4.
 
@@ -410,13 +424,14 @@ GitHub limits: scheduled workflows run only from the default branch, can run lat
 
 ### Batch 4: safeguards
 
-**Status:** steps 1 to 5 are done on `fix-batch-4` (2026-12-29), in local commits. Step 6 needs the owner. The workflows have not run yet: that needs GitHub.
+**Status:** all steps are done, and live since 2026-12-30. The tests, the daily run and the site check have each passed on GitHub.
 
 - Step 1: `npm audit` now reports nothing. Vitest went from 3 to 5 without changes to the tests.
 - Step 2: both calls are escaped.
 - Step 3: export, import, a copy of damaged data (up to 5, in `usgs_watchlist_backup`), and messages for failed saves. If the copy cannot be stored, the damaged data is not replaced. Import only adds.
 - Step 4: `test.yml` runs the unit and browser tests on pull requests and before each deployment. All Actions are on their latest version and pinned. The browser test covers items 8 and 25 (it fails when either fix is removed) and comparison charts. Rollback steps are in `DEPLOYMENT.md`.
-- Step 5: `monitor.yml` runs twice a day. Run locally on 2026-12-29 against the live site and USGS, everything passed except the daily files, which do not exist until batch 3 is live. It warns 10 days before GitHub would turn the schedules off, because after that it could not run itself.
+- Step 5: `monitor.yml` runs twice a day. Everything passed on 2026-12-30. It warns 10 days before GitHub would turn the schedules off, because after that it could not run itself.
+- Step 6: `main` needs a pull request and a passing `test` check (no reviewer), and refuses force pushes and deletion. Admins can bypass this. Dependabot alerts and security updates, secret scanning and push protection are on.
 - Also fixed: item 32 (stale star), because importing would have made it worse.
 
 **From earlier batches:**
@@ -429,7 +444,22 @@ GitHub limits: scheduled workflows run only from the default branch, can run lat
 3. Add watchlist backup, export and import.
 4. Run tests on pull requests, update the Actions and add a browser smoke test.
 5. Add the scheduled site and API check.
-6. Change the GitHub settings: branch protection (require the `test` check), Dependabot and secret scanning. The Actions are now pinned, so Dependabot should also cover `github-actions`. **The repository owner needs to do or approve this.**
+6. Change the GitHub settings: branch protection (require the `test` check), Dependabot and secret scanning. Approved by the owner.
+
+### Backlog
+
+Not started, apart from the parts noted here. The Medium and Low tables describe each item; their line numbers are from before batches 1 to 4.
+
+| Items | Status |
+|---|---|
+| 19 | Partly done in batches 1 and 2 (late parameter and gage lists). Duplicate markers and map timing are open. |
+| 26 | Probably fixed by batch 3, which rewrote the sensor buttons. Confirm, then close. |
+| 42 | The additional parameters panel is gone. Other dead code and a linter are open. |
+| 22, 23, 24, 31, 33, 34, 35, 36, 37, 40, 41, 43 | Open |
+
+New since the audit:
+- **Updates for pinned Actions.** Dependabot now covers security updates only. A `.github/dependabot.yml` for `github-actions` and `npm` would keep the pinned versions current.
+- **A daily run that updates nothing still shows as successful.** With the refused key it only gave warnings. The site check does notice, but only when the files are 3 days old. The run could fail when no state succeeds, after publishing what it has.
 
 ---
 
@@ -438,7 +468,7 @@ GitHub limits: scheduled workflows run only from the default branch, can run lat
 | Decision | Why it matters | Recommendation |
 |---|---|---|
 | How to handle USGS rate limits (**decided 2026-12-28, proxy confirmed 2026-12-29**) | Decides whether the app needs a server | No key for live requests, plus a daily job with a key for percentiles. No proxy at launch; add one only as a fallback if needed. See [Rate limits and API key](#rate-limits-and-api-key). |
-| Which time zone to show (item 15) | Affects tooltips, axis, popups and exports | The gage's local time, clearly labelled |
-| Renaming the CSV time column (item 15) | Breaks scripts that read `datetime` | Rename it and note the change in the README |
-| Finish or delete the additional parameters panel (item 42) | It has never been able to appear | Delete it unless you want the feature |
-| License (item 43) | Others have no stated right to reuse the code | Repository owner's choice |
+| Which time zone to show (item 15; **built as recommended**) | Affects tooltips, axis, popups and exports | The gage's local time, clearly labelled |
+| Renaming the CSV time column (item 15; **built as recommended**) | Breaks scripts that read `datetime` | Rename it and note the change in the README |
+| Finish or delete the additional parameters panel (item 42; **deleted, owner has not confirmed**) | It has never been able to appear | Delete it unless you want the feature |
+| License (item 43; **open**) | Others have no stated right to reuse the code | Repository owner's choice |
