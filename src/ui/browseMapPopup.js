@@ -77,16 +77,17 @@ async function _geocode(query) {
 }
 
 /**
- * Geocode the input query and pan the given Leaflet map to the result.
+ * Geocode the input query and show the result on the map.
  * @param {HTMLInputElement} input
  * @param {HTMLButtonElement} btn
- * @param {L.Map} map  — the Leaflet map instance to pan
+ * @param {(bounds: number[][]) => void} showPlace — moves the map to [[south, west], [north, east]]
+ * @param {() => boolean} isOpen — false once the map that was searched has closed
  */
-export async function runSearch(input, btn, map) {
+export async function runSearch(input, btn, showPlace, isOpen) {
     if (btn.disabled) return;
     const statusEl = document.getElementById('browseMapStatus');
     const query    = input.value.trim();
-    if (!query || !map) return;
+    if (!query) return;
 
     btn.disabled    = true;
     btn.textContent = 'Searching…';
@@ -94,14 +95,15 @@ export async function runSearch(input, btn, map) {
 
     try {
         const result = await _geocode(query);
+        if (!isOpen()) return;
         const bb = result.boundingbox;
         if (!Array.isArray(bb) || bb.length < 4) throw new Error('Geocoder returned unexpected result format');
         const [s, n, w, e] = bb.map(parseFloat);
         if ([s, n, w, e].some(v => !isFinite(v))) throw new Error('Geocoder returned invalid coordinates');
-        map.fitBounds([[s, w], [n, e]], { maxZoom: 12, padding: [16, 16] });
+        showPlace([[s, w], [n, e]]);
         if (statusEl) statusEl.textContent = `Showing: ${result.display_name}`;
     } catch (err) {
-        if (statusEl) statusEl.textContent = `Search: ${err.message}`;
+        if (statusEl && isOpen()) statusEl.textContent = `Search: ${err.message}`;
     } finally {
         btn.disabled    = false;
         btn.textContent = 'Search';

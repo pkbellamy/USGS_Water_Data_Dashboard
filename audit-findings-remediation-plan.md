@@ -41,9 +41,9 @@ As of 2026-12-30. Batches 1 to 4 went live with pull request #1, and a fix for l
 
 | | Action | When |
 |---|---|---|
-| [ ] | Update any scripts that read the CSV `datetime` column; it is now `datetime_utc` | Now |
+| [ ] | Update any scripts that read the CSV `datetime` column; it is now `datetime_utc`. After backlog part 1 is merged, files also start with a byte order mark (read them as `utf-8-sig`). | Now |
 | [ ] | Make sure GitHub emails you about failed Actions runs (personal notification settings). Without this, the site check can fail unnoticed. | Now |
-| [ ] | Send USGS question 3 from `usgs-rate-limit-email.txt` (early 429 errors), and ask whether one key may serve a public app through a proxy | Now |
+| [x] | Send USGS a follow-up about the early 429 errors, and ask whether one key may serve a public app through a proxy (sent 2026-12-30; text in `usgs-rate-limit-email-followup.txt`, a local file, not in git) | Done |
 | [ ] | Look for a reply from USGS, and add a proxy only if a condition in [Rate limits and API key](#rate-limits-and-api-key) is met | About January 11 |
 | [ ] | Decide whether the rules for `main` should apply to you too. As an admin you can bypass them. | Any time |
 | [ ] | Confirm or reverse the deletion of the additional parameters panel, and choose a license (see [Decisions needed](#decisions-needed)) | Any time |
@@ -321,7 +321,7 @@ Mostly small fixes in `main.js`, `chart.js`, `controls.js` and `series.js` that 
 2. Done 2026-12-29: the owner saved the key as the `USGS_API_KEY` secret. USGS refused that one with a 403; the key saved on 2026-12-30 works.
 3. Done 2026-12-30: the daily run made all 52 files in about 6 minutes, without reaching the limit of the key. Two earlier runs failed, because of the first key and of long queries (see the findings below).
 
-**The limit without a key is unreliable.** The published limit is 1,000 requests an hour, but on 2026-12-28 USGS refused requests after roughly 125 in an hour, and later after only a few. The address of the API leads to several servers that seem to count separately: within seconds, some refused (`x-ratelimit-remaining: 0`, `retry-after` from 18 to 2,341 seconds) while others answered. The cause is not known. The owner reconsidered a proxy because of this and decided to launch without one (see [Rate limits and API key](#rate-limits-and-api-key)). Question 3 in the draft email asks about it, but had not been sent as of 2026-12-30. After a 429 the app sends nothing for 5 minutes, although another server might have answered. Browsers cannot read `retry-after`.
+**The limit without a key is unreliable.** The published limit is 1,000 requests an hour, but on 2026-12-28 USGS refused requests after roughly 125 in an hour, and later after only a few. The address of the API leads to several servers that seem to count separately: within seconds, some refused (`x-ratelimit-remaining: 0`, `retry-after` from 18 to 2,341 seconds) while others answered. The cause is not known. The owner reconsidered a proxy because of this and decided to launch without one (see [Rate limits and API key](#rate-limits-and-api-key)). The follow-up email sent to USGS on 2026-12-30 asks about it. After a 429 the app sends nothing for 5 minutes, although another server might have answered. Browsers cannot read `retry-after`.
 
 **Requests measured in Chrome:** Delaware map, 5 without the daily file and 1 with it. One chart, 4.
 
@@ -420,7 +420,7 @@ GitHub limits: scheduled workflows run only from the default branch, can run lat
 
 **Needed from the repository owner:**
 - [x] Get a free key at <https://api.waterdata.usgs.gov/signup/> and save it as a repository secret (suggested name: `USGS_API_KEY`). Do not paste it into a chat or commit it.
-- [x] (Sent by 2026-12-29 with the first two questions; question 3 was added later and not sent) Send the email in `usgs-rate-limit-email.txt` (local file, not in git). The work does not need to wait for the reply.
+- [x] (Sent by 2026-12-29 with two questions; a follow-up about early 429 errors and a proxy was sent 2026-12-30) Send the email in `usgs-rate-limit-email.txt` (local file, not in git). The work does not need to wait for the reply.
 
 ### Batch 4: safeguards
 
@@ -448,18 +448,20 @@ GitHub limits: scheduled workflows run only from the default branch, can run lat
 
 ### Backlog
 
-Not started, apart from the parts noted here. The Medium and Low tables describe each item; their line numbers are from before batches 1 to 4.
+**Part 1 (map and sidebar):** written and tested on `fix-backlog-map` on 2026-12-30; not merged. It covers 19, 22, 23, 33, 34, 36, 41 and the daily run that hid its failure. Item 26 needed no work. The CSV files now start with a byte order mark, which some scripts may need to allow for.
+
+**Next:** the chart (24, 31, 35, 37), then housekeeping (40, 42, 43, Dependabot updates). The Medium and Low tables describe each item; their line numbers are from before batches 1 to 4.
 
 | Items | Status |
 |---|---|
-| 19 | Partly done in batches 1 and 2 (late parameter and gage lists). Duplicate markers and map timing are open. |
-| 26 | Probably fixed by batch 3, which rewrote the sensor buttons. Confirm, then close. |
+| 19, 22, 23, 33, 34, 36, 41 | Done in part 1, not live yet |
+| 26 | Closed: confirmed fixed by batch 3, with tests |
 | 42 | The additional parameters panel is gone. Other dead code and a linter are open. |
-| 22, 23, 24, 31, 33, 34, 35, 36, 37, 40, 41, 43 | Open |
+| 24, 31, 35, 37, 40, 43 | Open |
 
 New since the audit:
 - **Updates for pinned Actions.** Dependabot now covers security updates only. A `.github/dependabot.yml` for `github-actions` and `npm` would keep the pinned versions current.
-- **A daily run that updates nothing still shows as successful.** With the refused key it only gave warnings. The site check does notice, but only when the files are 3 days old. The run could fail when no state succeeds, after publishing what it has.
+- **A daily run that updates nothing still shows as successful.** Done in part 1, not live yet: the run now fails when no state succeeds, after publishing what it has.
 
 ---
 

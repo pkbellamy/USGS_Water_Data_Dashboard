@@ -272,6 +272,7 @@ async function _detect(siteNumber, preferredParam) {
     siteInput.disabled   = true;
     detectBtn.disabled   = true;
     detectBtn.classList.add('detecting');
+    document.getElementById('paramRestoreNotice').style.display = 'none';
     paramSelect.innerHTML = '<option value="">Detecting parameters…</option>';
 
     try {
@@ -320,9 +321,9 @@ async function _detect(siteNumber, preferredParam) {
 
 /**
  * Wire up all sidebar control event listeners.
- * @param {{ onSaveSettings: Function, onStateSelect?: Function, onSiteNumberEdit?: Function }} callbacks
+ * @param {{ onSaveSettings: Function, onStateSelect?: Function }} callbacks
  */
-export function initializeEventListeners({ onSaveSettings, onStateSelect, onSiteNumberEdit }) {
+export function initializeEventListeners({ onSaveSettings, onStateSelect }) {
     _onStateSelect = onStateSelect ?? null;
     // State select → load sites
     document.getElementById('stateSelect').addEventListener('change', () => loadSitesForState());
@@ -343,7 +344,6 @@ export function initializeEventListeners({ onSaveSettings, onStateSelect, onSite
             document.getElementById('siteSelect').value   = '';
             document.getElementById('siteSelect').disabled = true;
         }
-        if (onSiteNumberEdit) onSiteNumberEdit();
         onSaveSettings();
     });
 

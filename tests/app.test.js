@@ -2,7 +2,7 @@
 // Drives main.js against the real page markup with the network and maps faked.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { loadPage, deferred, flush, makeLocalStorage } from './helpers.js';
-import { openBrowseMap } from '../src/ui/browseMap.js';
+import { openBrowseMap, hasSavedMapState } from '../src/ui/browseMap.js';
 
 const api = {
     fetchSiteTimeSeries: vi.fn(),
@@ -18,6 +18,7 @@ let mapCallbacks;
 vi.mock('../src/ui/browseMap.js', () => ({
     openBrowseMap: vi.fn((onSelect, onState, onViewport) => { mapCallbacks = { onSelect, onState, onViewport }; }),
     closeBrowseMap: vi.fn(), zoomBrowseMapToState: vi.fn(), clearSavedMapState: vi.fn(),
+    hasSavedMapState: vi.fn(() => false),
 }));
 vi.mock('../src/ui/map.js', () => ({ openMiniMap: vi.fn(), closeMiniMap: vi.fn(), resetMap: vi.fn() }));
 
@@ -204,6 +205,7 @@ describe('missing readings', () => {
         const [csv, json] = blobs;
         expect(csv.split('\n')).toHaveLength(3);    // header + 2 readings
         expect(csv).not.toContain('null');
+        expect(csv.startsWith('\uFEFF')).toBe(true);   // for Excel
         expect(csv.split('\n')[0]).toContain(',datetime_utc,');
         expect(JSON.parse(json).records.map(r => r.value)).toEqual([5, 7]);
     });
@@ -382,6 +384,46 @@ describe('starting with saved settings', () => {
         el('watchlistBtn').click();
         expect(openBrowseMap).toHaveBeenCalledTimes(1);
         expect(text('watchlistDrawerBody')).toContain('This list is empty');
+    });
+});
+
+describe('Back to Map', () => {
+    beforeEach(() => openBrowseMap.mockClear());
+    afterEach(() => hasSavedMapState.mockReturnValue(false));
+
+    it('is offered even if the gage picked on the map does not load', async () => {
+        hasSavedMapState.mockReturnValue(true);
+        serve({});
+        mapCallbacks.onSelect('1');
+        await flush();
+        expect(text('chart')).toContain('No data available');
+        expect(shown('backToMapBar')).toBe(true);
+    });
+
+    it('goes to a gage loaded since the map closed, but not after the user cancels the map', async () => {
+        serve({ '1|00060': response('1', '00060', [1, 2]) });
+        await enterSite('1');
+        await clickLoad();
+        el('backToMapBtn').click();
+        expect(openBrowseMap.mock.lastCall[3]).toEqual({ lat: 40, lon: -80 });
+        el('browseMapClose').click();
+        el('backToMapBtn').click();
+        expect(openBrowseMap.mock.lastCall[3]).toBeNull();
+    });
+});
+
+describe('the sidebar', () => {
+    it('offers D.C. and Puerto Rico', () => {
+        const codes = [...el('stateSelect').options].map(o => o.value);
+        expect(codes).toEqual(expect.arrayContaining(['DC', 'PR']));
+    });
+
+    it('drops the "Restored" notice when another gage is picked', async () => {
+        save({ siteNumber: '1', parameterCode: '00065' });
+        await startApp();
+        expect(shown('paramRestoreNotice')).toBe(true);
+        await enterSite('2');
+        expect(shown('paramRestoreNotice')).toBe(false);
     });
 });
 

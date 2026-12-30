@@ -28,7 +28,7 @@ The daily run asks USGS for each state's gages and percentiles and publishes the
 Setup, once: get a [free key](https://api.waterdata.usgs.gov/signup/), then run `gh secret set USGS_API_KEY` and paste it when asked. Start the first run with `gh workflow run deploy.yml`. Without the secret, the site still deploys, but no new files are made.
 
 - Every deployment first copies the files that are live. A state that fails, or that suddenly has far fewer gages, keeps its last good file.
-- States that were not updated are listed as warnings on the workflow run. The run itself still succeeds.
+- States that were not updated are listed as warnings on the workflow run. The run fails only if no state at all was updated, and then only after the site is published.
 - GitHub turns off scheduled runs after 60 days without activity in the repository. Turn them on again in the **Actions** tab. The monitor warns after 50 days.
 
 ### Monitoring
