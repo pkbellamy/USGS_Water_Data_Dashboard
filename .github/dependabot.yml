@@ -17,5 +17,8 @@ updates:
       minor-and-patch:   # a major version gets its own pull request
         update-types: [minor, patch]
     ignore:
-      - dependency-name: leaflet   # leaflet.markercluster does not work with Leaflet 2
+      # Version 2 of either needs changes in src/ui/leaflet.js
+      - dependency-name: leaflet
+        update-types: ['version-update:semver-major']
+      - dependency-name: leaflet.markercluster
         update-types: ['version-update:semver-major']
