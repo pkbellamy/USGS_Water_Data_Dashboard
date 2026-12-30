@@ -33,6 +33,19 @@ describe('loadLeaflet', () => {
 });
 
 describe('openMiniMap', () => {
+    it('removes the map of the previous site', async () => {
+        const remove = vi.fn();
+        const chain  = { addTo: () => chain, setView: () => made };
+        const made   = { ...chain, invalidateSize() {}, remove };
+        window.L = { map: () => made, tileLayer: () => chain, marker: () => chain };
+        const opened = map.openMiniMap(40, -80);
+        scripts()[0].onload();
+        scripts()[1].onload();
+        await opened;
+        map.resetMap();
+        expect(remove).toHaveBeenCalledTimes(1);
+    });
+
     it('shows one error message however often it fails', async () => {
         for (let i = 0; i < 2; i++) {
             const opened = map.openMiniMap(40, -80);

@@ -14,7 +14,7 @@ import {
     showError, showErrorHtml, displayStatistics, displaySiteInfo,
     displayQualifierNotice, initSiteInfoEvents,
 } from './ui/stats.js';
-import { openBrowseMap, closeBrowseMap, zoomBrowseMapToState, clearSavedMapState } from './ui/browseMap.js';
+import { openBrowseMap, closeBrowseMap, zoomBrowseMapToState, clearSavedMapState, hasSavedMapState } from './ui/browseMap.js';
 import {
     initWatchlistDrawer, openWatchlistDrawer, closeWatchlistDrawer, refreshWatchlistDrawer,
     updateWatchlistStar, showWatchlistStarMessage,
@@ -31,7 +31,7 @@ import {
 } from './ui/controls.js';
 
 // ── Naming convention ─────────────────────────────────────────────────────────
-// Module-private state variables use the `_` prefix (e.g., _currentSiteLoc, _multiMethodData).
+// Module-private state variables use the `_` prefix (e.g., _newSiteLoc, _multiMethodData).
 // Orchestrator and event-handler functions (fetchData, init, onBrowseMapSelect …)
 // do NOT use `_` because they are named event targets or wired directly via
 // addEventListener. This asymmetry is intentional — use `_` for new state vars,
@@ -44,7 +44,7 @@ let fetchController       = null;  // AbortController for the load in flight; nu
 let _loadId               = 0;     // number of the latest load; results from older loads are ignored
 let _multiMethodData      = null;  // { response, methods: { index, label }[], activeIndex } when the site has several sensors
 let _fetchRequestId       = 0;     // number of the latest fetchData call; older calls still waiting on detection give up
-let _currentSiteLoc       = null;  // { lat, lon } of the most recently loaded gage, for map centering
+let _newSiteLoc           = null;  // { lat, lon } of the gage loaded since the map was last open, for Back to Map
 
 // ── Settings helpers ──────────────────────────────────────────────────────────
 
@@ -52,8 +52,16 @@ function doSaveSettings() {
     saveSettings({ ..._getFormState(), seriesConfig: getComparisonSeries().slice() });
 }
 
+/** Offer Back to Map while the map is closed and there is somewhere to go back to. */
 function _syncBackToMapBar() {
-    document.getElementById('backToMapBar').style.display = _currentSiteLoc ? 'block' : 'none';
+    const mapOpen = !document.getElementById('browseMapOverlay').hidden;
+    const show    = !mapOpen && (hasSavedMapState() || _newSiteLoc);
+    document.getElementById('backToMapBar').style.display = show ? 'block' : 'none';
+}
+
+function _openMap(center = null) {
+    openBrowseMap(onBrowseMapSelect, onMapStateSelect, onViewportSites, center);
+    _syncBackToMapBar();
 }
 
 // ── Export helpers ────────────────────────────────────────────────────────────
@@ -78,7 +86,8 @@ function _chartOpts() {
 function exportCSV() {
     if (!currentData) return;
     const isMulti = currentData.length > 1;
-    const rows = ['series,site_number,site_name,parameter_code,parameter_name,datetime_utc,value,unit,qualifiers'];
+    // Excel needs the byte order mark to read units such as ft³/s correctly
+    const rows = ['\uFEFFseries,site_number,site_name,parameter_code,parameter_name,datetime_utc,value,unit,qualifiers'];
     currentData.forEach(s => {
         const seriesLabel = isMulti
             ? `"${(s.siteName + ' — ' + getParamName(s.parameterCode)).replace(/"/g, '""')}"`
@@ -301,7 +310,7 @@ function _renderLoadedData(parsedSeries, failedSeries, allRequests) {
     const { site } = parsedSeries[0].response;
     displaySiteInfo(site);
     if (site.lat && site.lon) {
-        _currentSiteLoc = { lat: site.lat, lon: site.lon };
+        _newSiteLoc = { lat: site.lat, lon: site.lon };
         _syncBackToMapBar();
     }
 
@@ -364,6 +373,7 @@ async function fetchData() {
     // Keep the gage in the site number box: closing the map empties the list it came from
     document.getElementById('siteNumber').value = siteNumber;
     closeBrowseMap();
+    _syncBackToMapBar();   // now, so that it is there even if this load fails
     clearViewportSiteSelect();
 
     // Drop everything about the previous gage, so nothing of it can appear beside
@@ -505,6 +515,8 @@ function onViewportSites(sites, totalCount) {
 }
 
 async function onBrowseMapSelect(siteCode) {
+    _newSiteLoc = null;   // the map was open until now
+    _syncBackToMapBar();
     clearViewportSiteSelect();
     document.getElementById('siteNumber').value    = siteCode;
     document.getElementById('stateSelect').value  = '';
@@ -524,20 +536,17 @@ function initMainPanelEvents() {
     document.getElementById('browseMapBtn').addEventListener('click', () => {
         doSaveSettings();
         clearSavedMapState();
-        document.getElementById('backToMapBar').style.display = 'none';
-        openBrowseMap(onBrowseMapSelect, onMapStateSelect, onViewportSites, null);
+        _openMap();
     });
     document.getElementById('browseMapClose').addEventListener('click', () => {
         closeBrowseMap();
         clearViewportSiteSelect();
+        _newSiteLoc = null;   // go back to where the user left the map, not to the gage
         _syncBackToMapBar();
     });
 
-    // Back to Map — returns to browse map at the saved position
-    document.getElementById('backToMapBtn').addEventListener('click', () => {
-        document.getElementById('backToMapBar').style.display = 'none';
-        openBrowseMap(onBrowseMapSelect, onMapStateSelect, onViewportSites, _currentSiteLoc);
-    });
+    // Back to Map — returns to the saved position, or to a gage loaded since then
+    document.getElementById('backToMapBtn').addEventListener('click', () => _openMap(_newSiteLoc));
 
     document.getElementById('resetZoom').addEventListener('click', resetZoom);
 
@@ -620,12 +629,8 @@ function init() {
 
     // Wire sidebar controls
     initializeEventListeners({
-        onSaveSettings:   doSaveSettings,
-        onStateSelect:    (state) => zoomBrowseMapToState(state),
-        onSiteNumberEdit: () => {
-            document.getElementById('backToMapBar').style.display = 'none';
-            // onSaveSettings() is called by controls.js immediately after this callback
-        },
+        onSaveSettings: doSaveSettings,
+        onStateSelect:  zoomBrowseMapToState,
     });
 
     // Wire main panel controls
@@ -651,7 +656,7 @@ function init() {
     }
 
     // Open the browse map as the default landing view
-    openBrowseMap(onBrowseMapSelect, onMapStateSelect, onViewportSites);
+    _openMap();
 }
 
 document.addEventListener('DOMContentLoaded', init);

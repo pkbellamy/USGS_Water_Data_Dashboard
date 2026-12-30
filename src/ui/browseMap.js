@@ -66,10 +66,6 @@ const STATE_BOUNDS = {
     WY: [40.99, -111.06, 45.01, -104.05],
 };
 
-// Display names for codes not in STATE_NAMES
-const EXTRA_NAMES = { DC: 'Washington D.C.', PR: 'Puerto Rico' };
-const ALL_AREA_NAMES = { ...STATE_NAMES, ...EXTRA_NAMES };
-
 // Minimum zoom level before gage loading begins.
 const MIN_ZOOM_LOAD = 6;
 
@@ -97,6 +93,7 @@ const STATE_STYLE_SELECTED = { fillColor: '#2980b9', fillOpacity: 0.06, weight: 
 
 // ── Module state ─────────────────────────────────────────────────────────────
 let _map               = null;
+let _openId            = 0;     // changes when the map opens or closes; answers to older requests are ignored
 let _clusterGroup      = null;  // L.markerClusterGroup — used only when clustering is on
 let _plainLayer        = null;  // L.layerGroup — used when clustering is off (default)
 let _isClustering      = false; // false = individual dots (default); true = opt-in clustering
@@ -107,9 +104,10 @@ let _stateHighlight    = null;
 let _insetMaps         = [];
 let _insetWrapper      = null;
 let _onViewportSites   = null;
-let _savedMapState     = null;
+let _savedMapState     = null;  // { center, zoom } when the map last closed, until Browse Map starts afresh
 let _hoverTimer        = null;  // setTimeout ID for closing hover popup
 let _activePopup       = null;  // currently open hover popup (shared instance)
+let _popupSite         = null;  // site code that popup shows
 let _stateGeoJson      = null;  // cached GeoJSON data — survives map close/reopen
 let _stateGeoLayer     = null;  // Leaflet L.geoJSON layer — reset each close
 let _selectedStateFeat = null;  // currently highlighted GeoJSON feature layer
@@ -131,7 +129,8 @@ const _stateLayerMap = new Map(); // stateCode → L.geoJSON feature layer (buil
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
-export function closeBrowseMap(saveState = false) {
+export function closeBrowseMap() {
+    _openId++;
     clearTimeout(_hoverTimer);
     _hoverTimer  = null;
     _activePopup = null;
@@ -148,10 +147,9 @@ export function closeBrowseMap(saveState = false) {
     _insetWrapper?.remove();
     _insetWrapper = null;
     if (_map) {
-        if (saveState) _savedMapState = { center: _map.getCenter(), zoom: _map.getZoom() };
+        _savedMapState = { center: _map.getCenter(), zoom: _map.getZoom() };
         try {
-            const s = { center: _map.getCenter(), zoom: _map.getZoom() };
-            localStorage.setItem('usgs_map_state', JSON.stringify(s));
+            localStorage.setItem('usgs_map_state', JSON.stringify(_savedMapState));
         } catch (_) { /* storage unavailable — ignore */ }
         _map.remove();
         _map = null;
@@ -186,6 +184,9 @@ function _clearLoadState() {
         _conditionStates, _failedConditions, _ratingInFlight]) collection.clear();
 }
 
+/** True if the map has closed at a position that openBrowseMap can return to. */
+export function hasSavedMapState() { return _savedMapState !== null; }
+
 export function clearSavedMapState() {
     _savedMapState = null;
     try { localStorage.removeItem('usgs_map_state'); } catch (_) { /* ignore */ }
@@ -206,7 +207,18 @@ export function zoomBrowseMapToState(stateCode) {
     _loadVisibleStates();
 }
 
-/** Set the initial map view from saved state, localStorage, gage location, or CONUS defaults. */
+/** Zoom to a state because of a click on the map, and select it in the sidebar too. */
+function _pickState(stateCode) {
+    zoomBrowseMapToState(stateCode);
+    _onMapStateSelect?.(stateCode);
+}
+
+function _centerOnGage({ lat, lon }) { _map.setView([lat, lon], 10); }
+
+/**
+ * Set the initial map view: the position of the last visit, or else the lower 48 states.
+ * The given gage comes first if that position would not show it.
+ */
 function _restoreMapPosition(initialCenter) {
     let _lsMapState = null;
     try {
@@ -223,10 +235,12 @@ function _restoreMapPosition(initialCenter) {
     ) {
         _map.setView(_lsMapState.center, _lsMapState.zoom);
     } else if (initialCenter) {
-        _map.setView([initialCenter.lat, initialCenter.lon], 10);
+        _centerOnGage(initialCenter);
     } else {
         _map.fitBounds(CONUS_BOUNDS, { padding: [10, 10] });
     }
+    if (initialCenter && (_map.getZoom() < MIN_ZOOM_LOAD ||
+        !_map.getBounds().contains([initialCenter.lat, initialCenter.lon]))) _centerOnGage(initialCenter);
     _map.invalidateSize();
 }
 
@@ -258,9 +272,10 @@ function _addMapControls() {
  * @param {Function}        onSelect
  * @param {Function}        [onMapStateSelect]
  * @param {Function}        [onViewportSites]
- * @param {{ lat: number, lon: number }|null} [initialCenter]
+ * @param {{ lat: number, lon: number }|null} [initialCenter] — a gage that must be in view
  */
 export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewportSites = null, initialCenter = null) {
+    const openId      = ++_openId;
     _onSelect         = onSelect;
     _onMapStateSelect = onMapStateSelect;
     _onViewportSites  = onViewportSites;
@@ -287,7 +302,7 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
         if (btn && _onSelect) {
             if (!btn.dataset.loadSite) return;
             const cb = _onSelect;
-            closeBrowseMap(true);
+            closeBrowseMap();
             cb(btn.dataset.loadSite);
         }
     };
@@ -296,11 +311,13 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
     try {
         await loadLeaflet();
     } catch (err) {
+        if (openId !== _openId) return;
         statusEl.textContent = `Could not load the map: ${err.message}. Check your connection, then click Browse Map to try again.`;
         return;
     }
 
     await _loadStateGeoJson();
+    if (openId !== _openId) return;   // closed or opened again meanwhile
 
     _map = window.L.map('browseMapContainer', { zoomControl: true, attributionControl: true });
 
@@ -332,12 +349,20 @@ function _addSearchControl() {
 
             const input = div.querySelector('.bm-search-input');
             const btn   = div.querySelector('.bm-search-btn');
-            btn.onclick     = () => runSearch(input, btn, _map);
-            input.onkeydown = (e) => { if (e.key === 'Enter') runSearch(input, btn, _map); };
+            const openId = _openId;
+            const search = () => runSearch(input, btn, _showPlace, () => openId === _openId);
+            btn.onclick     = search;
+            input.onkeydown = (e) => { if (e.key === 'Enter') search(); };
             return div;
         },
     });
     _map.addControl(new SearchControl());
+}
+
+/** Move to a search result. A state filter would hide the gages there. */
+function _showPlace(bounds) {
+    if (_stateFilter) _resetStateFilter();
+    _map.fitBounds(bounds, { maxZoom: 12, padding: [16, 16] });   // moveend then loads the gages
 }
 
 function _addStateControl() {
@@ -356,8 +381,7 @@ function _addStateControl() {
             sel.onchange = (e) => {
                 const code = e.target.value;
                 if (!code) return;
-                zoomBrowseMapToState(code);
-                if (_onMapStateSelect) _onMapStateSelect(code);
+                _pickState(code);
             };
             return div;
         },
@@ -386,24 +410,28 @@ function _addNameFilterControl() {
                 clearBtn.hidden = !input.value;
                 clearTimeout(_nameFilterTimer);
                 _nameFilterTimer = setTimeout(() => {
-                    _nameFilter = input.value.trim();
-                    _syncMarkerVisibility();
-                    _updateStatusBar();
+                    _setNameFilter(input.value.trim());
                 }, 250);
             };
 
             clearBtn.onclick = () => {
                 input.value   = '';
                 clearBtn.hidden = true;
-                _nameFilter   = '';
-                _syncMarkerVisibility();
-                _updateStatusBar();
+                clearTimeout(_nameFilterTimer);
+                _setNameFilter('');
             };
 
             return div;
         },
     });
     _map.addControl(new NameFilterControl());
+}
+
+function _setNameFilter(query) {
+    _nameFilter = query;
+    _syncMarkerVisibility();
+    _updateStatusBar();
+    if (_loadedStates.size) _scheduleNotifyViewport();
 }
 
 /** Streamflow-condition legend — bottom-right corner. Starts folded on narrow maps, which it would cover. */
@@ -501,13 +529,19 @@ function _addStateGeoLayer() {
                     const stateCode = _getStateCode(feature);
                     if (!stateCode) return;
                     L.DomEvent.stopPropagation(e);
-                    zoomBrowseMapToState(stateCode);
-                    if (_onMapStateSelect) _onMapStateSelect(stateCode);
+                    _pickState(stateCode);
                 },
             });
         },
     }).addTo(_map);
     _stateGeoLayer.bringToBack();
+}
+
+function _clearHighlight() {
+    _selectedStateFeat?.setStyle(STATE_STYLE_DEFAULT);
+    _selectedStateFeat = null;
+    if (_stateHighlight) _map.removeLayer(_stateHighlight);
+    _stateHighlight = null;
 }
 
 /**
@@ -516,11 +550,7 @@ function _addStateGeoLayer() {
  * Clears any previous polygon or rectangle highlight first.
  */
 function _highlightState(stateCode) {
-    if (_selectedStateFeat) {
-        _selectedStateFeat.setStyle(STATE_STYLE_DEFAULT);
-        _selectedStateFeat = null;
-    }
-    if (_stateHighlight) { _map.removeLayer(_stateHighlight); _stateHighlight = null; }
+    _clearHighlight();
 
     if (_stateGeoLayer) {
         const layer = _stateLayerMap.get(stateCode);
@@ -569,7 +599,7 @@ function _createInsets() {
         labelEl.textContent = label;
         labelEl.addEventListener('click', (e) => {
             e.stopPropagation();
-            zoomBrowseMapToState(code);
+            _pickState(code);
         });
         insetDiv.appendChild(labelEl);
 
@@ -583,7 +613,7 @@ function _createInsets() {
             const btn = e.target.closest('[data-load-site]');
             if (btn && _onSelect) {
                 const cb = _onSelect;
-                closeBrowseMap(true);
+                closeBrowseMap();
                 cb(btn.dataset.loadSite);
             }
         });
@@ -615,7 +645,7 @@ function _createInsets() {
             }).addTo(iMap).bringToBack();
         }
 
-        iMap.on('click', () => zoomBrowseMapToState(code));
+        iMap.on('click', () => _pickState(code));
 
         _insetMaps.push({ map: iMap, code });
     });
@@ -625,13 +655,12 @@ function _createInsets() {
 
 function _populateStateSelect(sel) {
     sel.innerHTML = '<option value="">— Zoom to State —</option>';
-    const allNames = ALL_AREA_NAMES;
     Object.keys(STATE_BOUNDS)
-        .sort((a, b) => (allNames[a] || a).localeCompare(allNames[b] || b))
+        .sort((a, b) => STATE_NAMES[a].localeCompare(STATE_NAMES[b]))
         .forEach(code => {
             const opt = document.createElement('option');
             opt.value       = code;
-            opt.textContent = `${allNames[code] || code} (${code})`;
+            opt.textContent = `${STATE_NAMES[code]} (${code})`;
             sel.appendChild(opt);
         });
 }
@@ -652,7 +681,12 @@ async function _loadVisibleStates() {
     const statusEl = document.getElementById('browseMapStatus');
 
     if (_map.getZoom() < MIN_ZOOM_LOAD && !_stateFilter) {
-        if (statusEl) statusEl.textContent = 'Zoom in to a state to see stream gages.';
+        if (_loadedStates.size) {   // gages loaded earlier are still on the map
+            _updateStatusBar();
+            _scheduleNotifyViewport();
+        } else if (statusEl) {
+            statusEl.textContent = 'Zoom in to a state to see stream gages.';
+        }
         return;
     }
 
@@ -662,10 +696,12 @@ async function _loadVisibleStates() {
 
     const toLoad = inView.filter(c => !_loadedStates.has(c) && !_pendingStates.has(c));
     if (toLoad.length === 0) {
+        if (_pendingStates.size === 0) _updateStatusBar();
         _scheduleNotifyViewport();
         return;
     }
 
+    const openId = _openId;
     toLoad.forEach(c => _pendingStates.add(c));
 
     if (statusEl) {
@@ -682,14 +718,15 @@ async function _loadVisibleStates() {
         try {
             sites = await _fetchSitesWithCoords(code);
         } catch (_) {
+            if (openId !== _openId) return;
             _pendingStates.delete(code);
             _failedStates.add(code);
             _updateStatusBar();
             return;
         }
+        if (openId !== _openId) return;    // the map was closed, and maybe opened again, meanwhile
         _pendingStates.delete(code);
         _failedStates.delete(code);
-        if (!_map) return;                 // map was closed while the request was in flight
         _loadedStates.add(code);
         if (sites.length > 0) _addSitesToCluster(sites, null, code);
         _updateStatusBar();
@@ -707,12 +744,16 @@ async function _loadVisibleStates() {
 async function _loadConditions(state) {
     if (_conditionStates.has(state)) return;
     _conditionStates.add(state);
+    const openId = _openId;
     const sites = [..._siteIndex].filter(([, e]) => e.state === state)
         .map(([code, { id, zone }]) => ({ code, id, zone }));
     try {
-        if (sites.length > 0) _applyConditions(await fetchStateConditions(state, sites));
+        const conditions = sites.length > 0 ? await fetchStateConditions(state, sites) : new Map();
+        if (openId !== _openId) return;
+        _applyConditions(conditions);
         _failedConditions.delete(state);
     } catch (error) {
+        if (openId !== _openId) return;
         console.warn(`Conditions for ${state} unavailable:`, error.message);
         _applyConditions(new Map(sites.map(s => [s.code, { condition: 'load-failed' }])));
         _conditionStates.delete(state);
@@ -730,6 +771,7 @@ function _scheduleRating() {
 /** Get ratings for the gages in view that the daily percentile file does not cover. */
 async function _rateVisibleGages() {
     if (!_map) return;
+    const openId = _openId;
     const b = _map.getBounds();
     const n = b.getNorth(), s = b.getSouth(), e = b.getEast(), w = b.getWest();
     const byState = new Map();
@@ -747,12 +789,14 @@ async function _rateVisibleGages() {
         _applyConditions(all('rating'));
         try {
             const ratings = await rateGages(state, gages);
+            if (openId !== _openId) return;
             _applyConditions(new Map([...ratings].map(([code, condition]) => [code, { condition }])));
         } catch (error) {
+            if (openId !== _openId) return;
             console.warn(`Percentiles for ${state} unavailable:`, error.message);
             _applyConditions(all('rating-failed'));
         } finally {
-            gages.forEach(g => _ratingInFlight.delete(g.code));
+            if (openId === _openId) gages.forEach(g => _ratingInFlight.delete(g.code));
         }
     }));
 }
@@ -806,8 +850,6 @@ function _updateStatusBar() {
     const statusEl = document.getElementById('browseMapStatus');
     if (!statusEl || !_map) return;
 
-    const allNames = ALL_AREA_NAMES;
-
     if (!_stateFilter && !_nameFilter) {
         // No filters — standard gage count
         const activeLayer = _isClustering ? _clusterGroup : _plainLayer;
@@ -815,7 +857,7 @@ function _updateStatusBar() {
         const areasLoaded = _loadedStates.size;
         const areasTotal  = Object.keys(STATE_BOUNDS).length;
         statusEl.textContent = (areasLoaded < areasTotal
-            ? `${total.toLocaleString()} gages loaded (${areasLoaded}/${areasTotal} areas) — pan or zoom to load more`
+            ? `${total.toLocaleString()} gages loaded (${areasLoaded}/${areasTotal} areas) — ${_map.getZoom() < MIN_ZOOM_LOAD ? 'zoom in' : 'pan or zoom'} to load more`
             : `${total.toLocaleString()} active gages — hover a marker for conditions`) + _failureText();
         return;
     }
@@ -828,7 +870,7 @@ function _updateStatusBar() {
         if (_matchesNameFilter(code, entry)) shown++;
     }
 
-    const stateName = _stateFilter ? (allNames[_stateFilter] || _stateFilter) : null;
+    const stateName = _stateFilter ? (STATE_NAMES[_stateFilter] || _stateFilter) : null;
     let text;
     if (_stateFilter && _nameFilter) {
         text = `Showing ${shown.toLocaleString()} of ${inState.toLocaleString()} gages in ${stateName} matching '${_nameFilter}'`;
@@ -856,13 +898,21 @@ function _applyStateFilter(stateCode) {
     _updateInsetsVisibility();
 }
 
-/** Clear state filter, restore markers that pass remaining filters, resume viewport mode. */
-function _clearStateFilter() {
+/** Drop the state filter, and with it the choice in the dropdown and the outline. */
+function _resetStateFilter() {
     _stateFilter = null;
+    if (_stateSelectEl) _stateSelectEl.value = '';
+    _clearHighlight();
     _syncMarkerVisibility();
     _updateStatusBar();
     _updateInsetsVisibility();
     _scheduleNotifyViewport();
+}
+
+/** Resume viewport mode, including the neighbors that were not loaded because of the filter. */
+function _clearStateFilter() {
+    _resetStateFilter();
+    _loadVisibleStates();
 }
 
 /**
@@ -876,7 +926,7 @@ function _scheduleNotifyViewport() {
 }
 
 /**
- * Filter _siteIndex to sites within the current map bounds and fire
+ * Filter _siteIndex to sites on show within the current map bounds and fire
  * _onViewportSites(sites, totalCount). Results sorted by name, capped at 500.
  */
 function _notifyViewportSites() {
@@ -887,7 +937,7 @@ function _notifyViewportSites() {
     const CAP = 500;
     const visible = [];
     for (const [code, site] of _siteIndex) {
-        if (site.lat >= s && site.lat <= n && site.lon >= w && site.lon <= e) {
+        if (site.lat >= s && site.lat <= n && site.lon >= w && site.lon <= e && _isVisible(code, site)) {
             visible.push({ code, name: site.name });
         }
     }
@@ -938,7 +988,7 @@ function _addSitesToCluster(sites, targetLayer = null, stateCode = null) {
             m.on('click', () => {
                 if (!_onSelect) return;
                 const cb = _onSelect;
-                closeBrowseMap(true);
+                closeBrowseMap();
                 cb(site.code);
             });
         } else {
@@ -961,16 +1011,20 @@ function _addSitesToCluster(sites, targetLayer = null, stateCode = null) {
 
 // ── Hover popup management ───────────────────────────────────────────────────
 
+function _popupHtml(siteCode) {
+    const entry = _siteIndex.get(siteCode);
+    return entry?.condition != null
+        ? buildConditionsPopup(siteCode, entry)
+        : buildLoadingPopup({ code: siteCode, name: entry?.name ?? siteCode });
+}
+
 /**
  * Open (or update) the shared hover popup above the given marker.
  * Uses cached condition data from _siteIndex; shows loading state if not yet available.
  */
 function _showSitePopup(siteCode, marker) {
     if (!_map) return;
-    const entry = _siteIndex.get(siteCode);
-    const html  = entry?.condition != null
-        ? buildConditionsPopup(siteCode, entry)
-        : buildLoadingPopup({ code: siteCode, name: entry?.name ?? siteCode });
+    _popupSite = siteCode;
 
     const L = window.L;
     if (!_activePopup) {
@@ -979,7 +1033,7 @@ function _showSitePopup(siteCode, marker) {
             minWidth: 220, maxWidth: 310,
         });
     }
-    _activePopup.setLatLng(marker.getLatLng()).setContent(html);
+    _activePopup.setLatLng(marker.getLatLng()).setContent(_popupHtml(siteCode));
     if (!_activePopup.isOpen()) _activePopup.openOn(_map);
     else _activePopup.update();
 
@@ -1003,8 +1057,8 @@ function _closeHoverPopup() {
 // ── Data fetchers ─────────────────────────────────────────────────────────────
 
 /**
- * Write condition data (siteCode → fields) into _siteIndex and
- * update each marker's fill/border color in place.
+ * Write condition data (siteCode → fields) into _siteIndex, and update each marker's
+ * fill/border color and an open popup in place.
  */
 function _applyConditions(condData) {
     for (const [code, data] of condData) {
@@ -1016,6 +1070,7 @@ function _applyConditions(condData) {
             entry.marker.setStyle({ fillColor: col.fill, color: col.border });
         }
     }
+    if (_activePopup && condData.has(_popupSite)) _activePopup.setContent(_popupHtml(_popupSite));
 }
 
 async function _fetchSitesWithCoords(state) {

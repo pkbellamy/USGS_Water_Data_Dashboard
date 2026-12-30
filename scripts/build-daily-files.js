@@ -8,7 +8,7 @@
 // The API key is read from USGS_API_KEY. Without one, only a state or two fit in the hourly
 // limit, so on GitHub the script then only reuses files.
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { STATE_FIPS } from '../src/constants.js';
@@ -96,7 +96,12 @@ async function _reuse(folder, siteUrl, states) {
     console.log(`Reused ${reused} of ${states.length} live files.`);
 }
 
-async function main(args) {
+/** Tell the workflow how many states were updated. It fails the run, after publishing, if none were. */
+async function _report(updated) {
+    if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `updated=${updated}\n`);
+}
+
+export async function main(args) {
     const folder = args[0];
     const valueOf = flag => (args.includes(flag) ? args[args.indexOf(flag) + 1] : null);
     if (!folder || folder.startsWith('--')) throw new Error('Name the folder to write to.');
@@ -110,6 +115,7 @@ async function main(args) {
     const options = key ? { headers: { 'X-Api-Key': key } } : {};
     if (!key && process.env.CI) {
         console.log('::warning::USGS_API_KEY is not set, so the daily files were not updated.');
+        await _report(0);
         return;
     }
 
@@ -134,6 +140,7 @@ async function main(args) {
     }
     // Files that did succeed are still published, so this does not fail the deployment
     if (failed.length) console.log(`::warning::Not updated: ${failed.join(', ')}`);
+    await _report(states.length - failed.length);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.argv.slice(2));

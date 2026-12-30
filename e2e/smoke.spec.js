@@ -58,6 +58,26 @@ test('shows a state on the map and loads a gage from it', async ({ page }) => {
     await expect(page.locator('#chartTitle')).toContainText(FLOW.name);
 });
 
+test('clears a state filter, returns to the map, and follows a click on an inset', async ({ page }) => {
+    const marker = page.locator(`#browseMapContainer path[fill="${CONDITION_COLORS.normal.fill}"]`);
+    await page.locator('.bm-state-select').selectOption('DE');
+    await expect(page.locator('#stateSelect')).toHaveValue('DE');
+    await page.locator('.bm-clear-filter-btn').click();
+    await expect(page.locator('.bm-state-select')).toHaveValue('');
+    await expect(page.locator('#browseMapStatus')).toContainText('2 gages loaded');
+
+    await marker.click();
+    await expect(page.locator('#chartTitle')).toContainText(FLOW.name);
+    await page.locator('#backToMapBtn').click();
+    await expect(marker).toHaveCount(1);
+    await expect(page.locator('#backToMapBar')).toBeHidden();
+
+    await page.locator('#browseMapBtn').click();
+    await page.locator('.bm-inset-label', { hasText: 'Puerto Rico' }).click();
+    await expect(page.locator('#stateSelect')).toHaveValue('PR');
+    await expect(page.locator('#browseMapStatus')).toContainText('gages in Puerto Rico');
+});
+
 test('saves a gage, and moves the watchlist to a browser without one', async ({ page }) => {
     await loadSite(page, FLOW);
     await page.locator('#watchlistStar').click();

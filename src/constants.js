@@ -56,7 +56,7 @@ export const CONDITION_COLORS = {
     'rating-failed': { fill: '#EEEEEE', border: '#888888' },  // white     percentiles could not be loaded
 };
 
-// ─── US state names ───────────────────────────────────────────────────────────
+// ─── Names of the states, D.C. and Puerto Rico ────────────────────────────────
 export const STATE_NAMES = {
     'AL': 'Alabama',        'AK': 'Alaska',         'AZ': 'Arizona',
     'AR': 'Arkansas',       'CA': 'California',     'CO': 'Colorado',
@@ -74,7 +74,8 @@ export const STATE_NAMES = {
     'SC': 'South Carolina', 'SD': 'South Dakota',   'TN': 'Tennessee',
     'TX': 'Texas',          'UT': 'Utah',           'VT': 'Vermont',
     'VA': 'Virginia',       'WA': 'Washington',     'WV': 'West Virginia',
-    'WI': 'Wisconsin',      'WY': 'Wyoming',
+    'WI': 'Wisconsin',      'WY': 'Wyoming',        'DC': 'Washington D.C.',
+    'PR': 'Puerto Rico',
 };
 
 // State codes used by the USGS Water Data API

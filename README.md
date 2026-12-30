@@ -97,7 +97,6 @@ The app has no configuration file. All settings are controlled through the UI an
 - Selected parameter
 - Start and end dates
 - Full comparison series configuration (site, parameter, color for each added series)
-- `fromMap` flag — whether the current site was selected via the Browse Map (controls "← Back to Map" button visibility on reload)
 
 **To reset all saved settings:**
 
@@ -129,9 +128,8 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
   - Selecting a state in the sidebar State dropdown zooms the browse map to that state, loads its gages, and applies the state filter
   - Selecting a state from the in-map dropdown also populates the sidebar State and Gage dropdowns and applies the state filter
   - Panning or zooming the map auto-updates the sidebar Gage dropdown to show gages visible in the current viewport (up to 500, with count header and "zoom in to narrow" notice when capped); viewport mode is suppressed while a state filter is active
-- **← Back to Map:** appears in the sidebar after navigating to a chart via the browse map; returns to the map at the same center and zoom
+- **← Back to Map:** appears in the sidebar whenever the map is closed, even if a gage failed to load; returns to the map where it was closed. If a gage loaded since then would not be visible there, the map centers on it (zoom 10). **Browse Map** always starts from the national view
 - **Map position persists across reloads:** the last center and zoom level are saved to `localStorage` (`usgs_map_state`) when the map closes; restored automatically on the next open even after a page reload or browser restart
-- **Browse Map / Back to Map center on selected gage:** when a gage was loaded via the State → Gage dropdowns, opening the map centers on that gage's location (zoom 10) rather than the default CONUS view
 
 ### Site Selection
 - **State → Gage cascade:** Select a US state to load all active stream gages, then pick a specific gage from the dropdown.
@@ -243,6 +241,19 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 ---
 
 ## Changelog
+
+### Unreleased — Audit backlog, part 1: map and sidebar
+
+- Fixed: Answers that arrive after the map was closed no longer add duplicate gages, or build a hidden or second map
+- Fixed: Searching for a place clears the state filter, which left the map empty
+- Fixed: Clear filter also resets the state dropdown and outline, and loads the neighboring states
+- Fixed: Back to Map stays available after a failed load, returns to where the map was last closed, and goes to a newly loaded gage that would be out of view
+- Fixed: Washington D.C. and Puerto Rico are in the sidebar's state list; clicking an inset map updates the sidebar
+- Fixed: An open popup fills in when its readings arrive; the status bar no longer says to zoom in while gages are shown; the "Visible in map" list follows the name filter
+- Fixed: The "Restored" notice disappears when another gage is chosen
+- Fixed: Mini-maps of earlier gages are removed from memory
+- **Changed: CSV files start with a byte order mark**, so that Excel shows units such as ft³/s correctly. Scripts may need to read them as `utf-8-sig`
+- Changed: The daily run fails, after publishing, if it could not update any state
 
 ### 2026-12-30 — Audit batch 4: safeguards
 

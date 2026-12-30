@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { feature, stubUsgs } from './helpers.js';
 
 let script;
@@ -47,6 +50,22 @@ describe('the daily file script', () => {
         stubUsgs({ 'monitoring-locations': () => [feature({ monitoring_location_number: '1', monitoring_location_name: 'One' }, 'USGS-1')],
             'latest-continuous': () => [feature({ monitoring_location_id: 'USGS-1' })], 'time-series-metadata': () => 500 });
         await expect(script.buildState('DE', NOW, {})).rejects.toMatchObject({ kind: 'http' });
+    });
+
+    it('reports how many states it updated, so that the workflow can fail when none were', async () => {
+        const folder = mkdtempSync(join(tmpdir(), 'daily-')), output = join(folder, 'output');
+        vi.stubEnv('GITHUB_OUTPUT', output);
+        vi.stubEnv('USGS_API_KEY', 'refused');
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        try {
+            stubUsgs({ 'monitoring-locations': () => 403 });
+            await script.main([folder, '--states', 'DE,RI']);
+            expect(readFileSync(output, 'utf8')).toBe('updated=0\n');
+        } finally {
+            rmSync(folder, { recursive: true });
+            vi.unstubAllEnvs();
+            vi.restoreAllMocks();
+        }
     });
 
     it('does not replace a good file with an empty or much smaller one', () => {

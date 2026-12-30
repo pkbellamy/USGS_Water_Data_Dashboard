@@ -24,6 +24,8 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      updated: ${{ steps.daily.outputs.updated }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,6 +39,7 @@ jobs:
       # A deployment replaces the whole site, so the live files are always carried over first.
       # Only the daily and manual runs ask USGS for new ones.
       - name: Daily map files
+        id: daily
         run: |
           node scripts/build-daily-files.js dist/daily \
             --reuse-from "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/" $REUSE_ONLY
@@ -56,3 +59,13 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # Runs last, so that whatever the daily run has is published first. Empty for a push.
+  daily-files-updated:
+    needs: [build, deploy]
+    if: needs.build.outputs.updated == '0'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::USGS data for the map was not updated for any state. See the warnings of the build job."
+          exit 1

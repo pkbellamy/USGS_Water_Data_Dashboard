@@ -86,6 +86,7 @@ export function closeMiniMap() {
 /** Reset map state when a new site is loaded (before re-injecting map HTML). */
 export function resetMap() {
     closeMiniMap();
+    _miniMap?.remove();   // also takes its listeners off the window
     _miniMap = null;
     _miniMapMarker = null;
 }
