@@ -35,7 +35,7 @@ This document merges three reports into one deduplicated list, ordered by risk t
 
 ## Next steps
 
-As of 2026-12-30. Batches 1 to 4 went live with pull request #1, and a fix for long USGS queries with #2. The daily run then made the map files for all 52 areas, and the site check passed.
+As of 2026-12-30. Batches 1 to 4 went live with pull request #1, and a fix for long USGS queries with #2. The daily run then made the map files for all 52 areas, and the site check passed. The backlog followed with #4 to #7 (version 0.38.0), and Vite 8 and other package updates with #8 to #13. The live site was checked after the last one.
 
 **Owner:**
 
@@ -52,8 +52,9 @@ As of 2026-12-30. Batches 1 to 4 went live with pull request #1, and a fix for l
 
 | | Action | When |
 |---|---|---|
-| [ ] | Check that the site check has also run on its schedule. The daily run started on its own for the first time on 2026-12-30, about 8 hours late. | Next session |
+| [ ] | Check that the site check has also run on its schedule. The daily run started on its own for the first time on 2026-12-30, about 8 hours late. To look: `gh run list --event schedule`. | Next session |
 | [x] | Work through the [backlog](#backlog) | Done 2026-12-30 |
+| [ ] | Check major versions proposed by Dependabot before they are merged: compare the built site with the live one, because the tests only use current Chrome. Leaflet and leaflet.markercluster 2 are held back; they need changes in `src/ui/leaflet.js`. | Monthly |
 | [ ] | Delete `scripts/compare-old-new.mjs` | After 2027-02-22, when the old service is gone |
 
 ---
@@ -452,7 +453,7 @@ GitHub limits: scheduled workflows run only from the default branch, can run lat
 
 **Part 2 (chart):** live since 2026-12-30 (pull request #6). It covers 24, 31, 35 and 37. A live request confirmed item 37's example: site 03159540 has 60 years for February 28 and 15 for February 29.
 
-**Part 3 (housekeeping):** done on `housekeeping` on 2026-12-30 as version 0.38.0. It covers 40, 42, 43 and Dependabot updates. The large modules were left as they are: splitting them is a high risk for little gain.
+**Part 3 (housekeeping):** live since 2026-12-30 as version 0.38.0 (pull request #7). It covers 40, 42, 43 and Dependabot updates. The large modules were left as they are: splitting them is a high risk for little gain.
 
 The Medium and Low tables describe each item; their line numbers are from before batches 1 to 4.
 

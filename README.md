@@ -57,7 +57,7 @@ git push
 
 ## Requirements
 
-- **Node.js 22.13+, 24 or 26+** and **npm** (for the Vite dev server and build)
+- **Node.js 22.22.2+, 24.15+ or 26+** and **npm** (for the Vite dev server and build)
 - A modern browser with JavaScript enabled — Chrome 93+, Edge 93+, Firefox 95+, or Safari 15.4+ (2022 or later)
 - An internet connection to fetch data from the USGS API and map tiles from OpenStreetMap
 
@@ -251,6 +251,8 @@ This version also includes the audit batches and backlog parts below, all from 2
 - Changed: Place searches are kept for a week, so repeating one sends no request
 - Added: MIT license, and the licenses of the bundled packages in `third-party-licenses.txt`
 - Added: ESLint, also run on every pull request; monthly Dependabot updates
+- Changed: The site is built with Vite 8, for Chrome and Edge 93, Firefox 95, Safari 15.4 and later. The README named older browsers, in which the app did not fully work
+- Changed: Development needs Node.js 22.22.2, 24.15 or 26 and later
 - Removed: Unused code, and the original single-file version (`usgs-streamflow-dashboard.html`), which remains in the git history
 
 ### 2026-12-30 — Audit backlog, part 2: chart
