@@ -88,6 +88,18 @@ describe('buildPercentileBandData', () => {
         expect(hasGaps).toBe(true);
     });
 
+    it('ends with the values of the last day when the range ends during a day', () => {
+        const end = new Date(2024, 0, 2, 18);
+        const { data } = buildPercentileBandData(new Date(2024, 0, 1), end, pctMap);
+        expect(data).toHaveLength(3);
+        expect(data[2]).toMatchObject({ date: end, P25: 26 });
+    });
+
+    it('does not extend a day without values', () => {
+        const { data } = buildPercentileBandData(new Date(2024, 0, 3), new Date(2024, 0, 4, 18), pctMap);
+        expect(data).toHaveLength(1);
+    });
+
     it('result dates are at midnight', () => {
         const start  = new Date(2024, 0, 1, 15, 30); // Jan 1 at 3:30pm
         const end    = new Date(2024, 0, 1, 15, 30);

@@ -242,6 +242,16 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 
 ## Changelog
 
+### Unreleased — Audit backlog, part 2: chart
+
+- Fixed: The chart and the map adjust when the window or the sidebar changes size; the chart keeps its zoom
+- Fixed: The zoom buttons, the mouse wheel and Reset no longer undo each other
+- Fixed: Percentile bands reach the end of the chart, also for a range of one day
+- Fixed: Short ranges show times on the date axis instead of repeating the date
+- Fixed: The tooltip stays inside the window and no longer flickers over the mean, minimum and maximum lines
+- Fixed: The chart leaves room for the whole legend, also with many comparison series
+- Changed: On February 29, gages with fewer than 20 years of data for that day are rated by the percentiles for February 28 instead of not at all
+
 ### 2026-12-30 — Audit backlog, part 1: map and sidebar
 
 - Fixed: Answers that arrive after the map was closed no longer add duplicate gages, or build a hidden or second map

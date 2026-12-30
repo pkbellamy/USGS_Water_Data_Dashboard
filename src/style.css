@@ -650,7 +650,7 @@ html, body {
     box-shadow: 0 2px 8px rgba(0,0,0,0.08);
     border-top: 4px solid #4682b4;
     flex: 1;
-    min-height: 0;
+    min-height: auto;   /* scroll the panel rather than let the chart cover the legend */
     display: flex;
     flex-direction: column;
 }
@@ -668,10 +668,12 @@ html, body {
 
 .chart {
     position: relative;
-    flex: 1;
-    min-height: 0;
+    flex: 1 1 0px;       /* not 0%, which would count the drawn chart as its smallest height */
+    min-height: 220px;   /* MIN_CHART_HEIGHT in chart.js */
     touch-action: none;
 }
+
+.chart svg { display: block; }
 
 .chart-placeholder {
     padding: 60px 20px;
@@ -853,7 +855,9 @@ html, body {
     opacity: 0.3;
 }
 
+/* Below the pointer they would interrupt the tooltip */
 .stats-line {
+    pointer-events: none;
     stroke-dasharray: 6, 4;
     stroke-width: 2;
     opacity: 0.7;

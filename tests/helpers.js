@@ -5,6 +5,7 @@ import { vi } from 'vitest';
 /** Put the real page markup (without its scripts) into the jsdom document. */
 export function loadPage() {
     const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
+    globalThis.ResizeObserver ??= class { observe() {} disconnect() {} };   // jsdom has none
     document.body.innerHTML = html
         .match(/<body[^>]*>([\s\S]*)<\/body>/)[1]
         .replace(/<script[\s\S]*?<\/script>/g, '');
