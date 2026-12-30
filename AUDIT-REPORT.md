@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-28
 - **Audited:** commit `63bb2be` on `review-full-audit`. Its `src/` is the same as deployed `main` (`3e6f10c`); a local build gave the same asset names as the live site.
+- **Status (2026-12-30):** kept as the original record. Critical and high findings are fixed and live, including the migration away from `waterservices.usgs.gov`. For what is done and what is open, see [the remediation plan](audit-findings-remediation-plan.md).
 - **Code changes:** none. Tests and reproductions that needed extra files ran in a scratch copy.
 
 ## Summary

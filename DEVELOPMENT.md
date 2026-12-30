@@ -302,4 +302,4 @@ npm run build     # produce dist/
 npm run preview   # verify at localhost:4173
 ```
 
-Then commit and push — CI/CD deploys `dist/` automatically (see DEPLOYMENT.md).
+Then commit to a branch, push it and open a pull request into `main`. When the `test` check passes, merge it; that deploys the site automatically (see DEPLOYMENT.md).
