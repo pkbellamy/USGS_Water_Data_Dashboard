@@ -321,6 +321,7 @@ Mostly small fixes in `main.js`, `chart.js`, `controls.js` and `series.js` that 
 **Differs from the plan below:** the map uses `continuous` with `state_code`, not `latest-continuous`, because the trend needs two readings.
 
 **Findings about the new API:**
+- A query longer than 2,048 characters gets a 403. 15-digit site numbers made Florida's percentile requests too long, which stopped the daily run there on 2026-12-30. Batches are now sized by length (`chunkIds`), and only a 429 ends the run early. An invalid key also gives a 403.
 - Item 44 is real, but the cause is not sensors: about half of 300 sampled gages also have percentiles of the daily minimum and maximum, in no fixed order. Only those with `parent_statistic_id` `00003` (mean) may be used.
 - Sensor names are available (`web_description`), and a daily mean names its sensor (`parent_time_series_id`).
 - A comma-separated `site_type_code` silently returns nothing; use a CQL `IN` filter. Statistics need `normal_type=DOY`, and a date range across the new year returns nothing. `continuous` allows 1,100 days per request.

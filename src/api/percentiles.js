@@ -2,7 +2,7 @@
 // The browse map, the statistics panel and scripts/build-daily-files.js all use this
 // parser, so a gage is always rated by the same rules.
 
-import { getNormals, chunk, mapLimit } from './waterdata.js';
+import { getNormals, chunkIds, mapLimit } from './waterdata.js';
 import { fetchSeries } from './series.js';
 
 /**
@@ -11,7 +11,8 @@ import { fetchSeries } from './series.js';
  *   days is keyed "MM-DD"; sensorId is null if the sensor behind the daily means is not known
  */
 
-const BATCH       = 50;    // 100 sites make the address too long
+const BATCH       = 50;
+const ID_CHARS    = '&monitoring_location_id='.length;   // repeated for every site
 const CONCURRENCY = 3;
 const TIMEOUT_MS  = 60_000;
 
@@ -71,7 +72,7 @@ export function parseNormals(features, parameterCode) {
  * @returns {Promise<Map<string, SensorPercentiles[]>>} keyed by site ID; sites without percentiles are left out
  */
 export async function fetchPercentiles(sensorIds, { parameterCode, from, to }, { series, ...options } = {}) {
-    const batches = await mapLimit(chunk([...sensorIds.keys()], BATCH), CONCURRENCY, async siteIds => {
+    const batches = await mapLimit(chunkIds([...sensorIds.keys()], BATCH, ID_CHARS), CONCURRENCY, async siteIds => {
         const normals = parseNormals(await getNormals({
             monitoring_location_id: siteIds,
             parameter_code: parameterCode, start_date: from, end_date: to, normal_type: 'DOY',

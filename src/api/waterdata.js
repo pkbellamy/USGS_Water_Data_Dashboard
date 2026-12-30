@@ -65,7 +65,26 @@ export async function mapLimit(items, limit, fn) {
     return results;
 }
 
-/** Split a list into parts of at most `size`. */
-export function chunk(list, size) {
-    return Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+// USGS answers 403 when a query is longer than 2048 characters. The rest is for other parameters.
+const MAX_ID_CHARS = 1700;
+
+/**
+ * Split site IDs into parts that fit in one request. Most IDs have 13 characters, some 20.
+ * @param {string[]} ids
+ * @param {number} size       — the most IDs per part
+ * @param {number} extraChars — what each ID adds to the query besides itself
+ */
+export function chunkIds(ids, size, extraChars) {
+    const parts = [];
+    let chars = Infinity;
+    for (const id of ids) {
+        const cost = id.length + extraChars;
+        if (chars + cost > MAX_ID_CHARS || parts.at(-1).length >= size) {
+            parts.push([]);
+            chars = 0;
+        }
+        parts.at(-1).push(id);
+        chars += cost;
+    }
+    return parts;
 }
