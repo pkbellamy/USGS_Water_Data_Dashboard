@@ -48,6 +48,17 @@ test('compares two gages in different units', async ({ page }) => {
     await expect(page.locator('#chart svg')).toContainText('°C');
 });
 
+test('shows the mini-map with its marker, and uses the bundled fonts', async ({ page }) => {
+    await loadSite(page, FLOW);
+    await page.locator('#miniMapToggle').click();
+    const marker = page.locator('#miniMapContainer img.leaflet-marker-icon');
+    await expect(marker).toBeVisible();
+    expect(await marker.evaluate(img => img.decode().then(() => img.naturalWidth))).toBeGreaterThan(0);
+    const fonts = await page.evaluate(() => document.fonts.ready.then(() =>
+        [...document.fonts].filter(f => f.status === 'loaded').map(f => f.family.replaceAll('"', ''))));
+    expect(new Set(fonts)).toEqual(new Set(['Inter', 'Courier Prime']));
+});
+
 const box = (page, selector) => page.locator(selector).boundingBox();
 const zoomLevel = page => page.evaluate(() => document.querySelector('#chart svg > g').__zoom.k);
 

@@ -11,7 +11,7 @@ for (const [s,p,a,b] of cases) {
   let oj; try { oj = JSON.parse(ot).value.timeSeries; } catch { console.log(s,p,'old:',ot.slice(0,80)); }
   if (nw instanceof Error) { console.log(s,p,'NEW ERR',nw.message); continue; }
   const sensors = (oj??[]).flatMap(t=>t.values).filter(v=>v.value.length);
-  let c; try { c = nw.series.length ? toChartSeries(nw,'#000') : null; } catch(e) { console.log('  new:',e.message); }
+  try { if (nw.series.length) toChartSeries(nw,'#000'); } catch(e) { console.log('  new:',e.message); }
   const n = nw.series[0]?.data ?? [];
   const cmp = sensors.map(v => { const m=new Map(v.value.map(x=>[+new Date(x.dateTime), +x.value===-999999?null:+x.value])); let same=0,diff=0,miss=0; for (const d of n) { if(!m.has(+d.date)) miss++; else if(m.get(+d.date)===d.value) same++; else diff++; } return `${v.value.length} old readings: ${same} same, ${diff} differ, ${miss} new only; old q=${[...new Set(v.value.flatMap(x=>x.qualifiers))]}; desc=${v.method?.[0]?.methodDescription}`; });
   console.log(`\n${s} ${p} ${nw.site.name} [${n[0]?zoneLabel(n[0].date,nw.site.zone):''}] new ${n.length} first ${n[0]?.date.toISOString()} old first ${sensors[0]?.value[0].dateTime} q=${[...new Set(n.flatMap(d=>d.qualifiers))]} methods=${JSON.stringify(usableSeries(nw).map(m=>m.label))}`);

@@ -10,8 +10,8 @@ vi.mock('../src/api/conditions.js', () => ({
     fetchStateConditions: (...args) => fetchStateConditions(...args),
     rateGages: (...args) => rateGages(...args),
 }));
-let leaflet, map, markers, popup;   // the last ones made
-vi.mock('../src/ui/map.js', () => ({ loadLeaflet: () => leaflet }));
+let L, map, markers, popup;   // the last ones made
+vi.mock('../src/ui/leaflet.js', () => ({ get default() { return L; } }));
 
 function fakeLeaflet() {
     const layer = () => {
@@ -71,8 +71,7 @@ beforeEach(async () => {
     vi.stubGlobal('localStorage', makeLocalStorage());
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no outlines')));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    window.L = fakeLeaflet();
-    leaflet  = Promise.resolve();
+    L = fakeLeaflet();
     fetchSitesForState.mockReset();
     fetchSitesForState.mockImplementation(async code => [{ id: `USGS-${code}1`, code: `${code}1`, name: code, lat: 30, lon: -90 }]);
     fetchStateConditions.mockReset().mockResolvedValue(new Map());
@@ -93,12 +92,12 @@ describe('zoomBrowseMapToState', () => {
         expect(status()).toContain('Showing 1 gages in Texas');
     });
 
-    it('applies a state picked while the map library was loading', async () => {
+    it('applies a state picked while the state outlines were loading', async () => {
         const loading = deferred();
-        leaflet = loading.promise;
+        fetch.mockReturnValue(loading.promise);
         const opened = browseMap.openBrowseMap(vi.fn());
         browseMap.zoomBrowseMapToState('TX');
-        loading.resolve();
+        loading.resolve({ ok: false });
         await opened;
         await flush();
         expect(status()).toContain('Showing 1 gages in Texas');
@@ -182,20 +181,20 @@ describe('answers that arrive after the map closed', () => {
         expect(status()).toContain('Showing 1 gages in Texas');
     });
 
-    it('do not build a map that was closed while the library loaded', async () => {
+    it('do not build a map that was closed while the state outlines loaded', async () => {
         const loading = deferred();
-        leaflet = loading.promise;
+        fetch.mockReturnValue(loading.promise);
         map = null;
         const opened = browseMap.openBrowseMap(vi.fn());
         browseMap.closeBrowseMap();
-        loading.resolve();
+        loading.resolve({ ok: false });
         await opened;
         expect(map).toBeNull();
         expect(browseMap.hasSavedMapState()).toBe(false);
     });
 
     it('build one map when it was opened twice', async () => {
-        const made = vi.spyOn(window.L, 'map');
+        const made = vi.spyOn(L, 'map');
         await Promise.all([browseMap.openBrowseMap(vi.fn()), browseMap.openBrowseMap(vi.fn())]);
         expect(made.mock.calls.filter(([id]) => id === 'browseMapContainer')).toHaveLength(1);
     });

@@ -1,57 +1,33 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { openMiniMap, resetMap } from '../src/ui/map.js';
 
-let map;
-beforeEach(async () => {
-    document.head.innerHTML = '';
+const { made, L } = vi.hoisted(() => {
+    const chain = { addTo: () => chain, setView: () => made };
+    const made  = { ...chain, invalidateSize() {}, remove: vi.fn() };
+    return { made, L: { map: vi.fn(() => made), tileLayer: () => chain, marker: () => chain } };
+});
+vi.mock('../src/ui/leaflet.js', () => ({ default: L }));
+
+beforeEach(() => {
     document.body.innerHTML = '<button id="miniMapToggle"></button><div id="miniMapPopover" hidden></div>';
-    vi.resetModules();
-    map = await import('../src/ui/map.js');
 });
 
-const scripts = () => [...document.head.querySelectorAll('script')];
-
-describe('loadLeaflet', () => {
-    it('tries again after a failed download', async () => {
-        const first = map.loadLeaflet();
-        scripts()[0].onerror();
-        await expect(first).rejects.toThrow();
-        expect(document.head.children).toHaveLength(0);
-
-        const second = map.loadLeaflet();
-        scripts()[0].onload();          // Leaflet itself, which then requests markercluster
-        scripts()[1].onload();
-        await expect(second).resolves.toBeUndefined();
-        expect(document.head.querySelectorAll('link')).toHaveLength(3);
+describe('the mini-map', () => {
+    it('opens and closes with the same button', () => {
+        const popover = document.getElementById('miniMapPopover');
+        const toggle  = document.getElementById('miniMapToggle');
+        openMiniMap(40, -80);
+        expect([popover.hidden, toggle.textContent]).toEqual([false, 'Hide mini-map']);
+        openMiniMap(40, -80);
+        expect([popover.hidden, toggle.textContent]).toEqual([true, 'Show mini-map']);
+        resetMap();
     });
 
-    it('downloads once when it succeeds', async () => {
-        const first = map.loadLeaflet();
-        expect(map.loadLeaflet()).toBe(first);
-        expect(scripts()).toHaveLength(1);
-    });
-});
-
-describe('openMiniMap', () => {
-    it('removes the map of the previous site', async () => {
-        const remove = vi.fn();
-        const chain  = { addTo: () => chain, setView: () => made };
-        const made   = { ...chain, invalidateSize() {}, remove };
-        window.L = { map: () => made, tileLayer: () => chain, marker: () => chain };
-        const opened = map.openMiniMap(40, -80);
-        scripts()[0].onload();
-        scripts()[1].onload();
-        await opened;
-        map.resetMap();
-        expect(remove).toHaveBeenCalledTimes(1);
-    });
-
-    it('shows one error message however often it fails', async () => {
-        for (let i = 0; i < 2; i++) {
-            const opened = map.openMiniMap(40, -80);
-            scripts()[0].onerror();
-            await opened;
-        }
-        expect(document.querySelectorAll('.map-link-err')).toHaveLength(1);
+    it('of the previous site is removed', () => {
+        made.remove.mockClear();
+        openMiniMap(40, -80);
+        resetMap();
+        expect(made.remove).toHaveBeenCalledTimes(1);
     });
 });

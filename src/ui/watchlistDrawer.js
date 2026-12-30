@@ -1,7 +1,6 @@
 import {
     MAX_LIST_ENTRIES,
     loadWatchlistData,
-    getActiveList,
     isInActiveList,
     createList,
     renameList,

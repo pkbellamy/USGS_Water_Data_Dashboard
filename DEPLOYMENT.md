@@ -11,7 +11,7 @@ This document covers all production deployment paths for the application. For lo
 | **Live URL** | https://pkbellamy.github.io/USGS_Water_Data_Dashboard/ |
 | **Host** | GitHub Pages (Source: GitHub Actions) |
 | **Workflow** | `.github/workflows/deploy.yml` — on every push to `main`, and once a day: tests (`test.yml`) → `npm run build` → daily map files → publish `dist/` (a failing test blocks the deploy) |
-| **Tests** | `.github/workflows/test.yml` — unit and browser tests, on every pull request and before each deploy |
+| **Tests** | `.github/workflows/test.yml` — linter, unit tests and browser tests, on every pull request and before each deploy |
 | **Monitoring** | `.github/workflows/monitor.yml` — twice a day, see [Monitoring](#monitoring) |
 | **Secret** | `USGS_API_KEY` — used only by the daily run, see [Daily map files](#daily-map-files) |
 | **Base path** | `vite.config.js` sets `base` to `/USGS_Water_Data_Dashboard/` (project sites are served from a subpath). Override with `VITE_BASE=/` when building for root hosting, e.g. a custom domain or Netlify/Cloudflare. |
@@ -69,12 +69,10 @@ The `dist/` directory is the deployable artifact — a self-contained set of sta
 | Service | Purpose |
 |---------|---------|
 | `api.waterdata.usgs.gov` | Stream gage data (readings, site lists, percentiles) |
-| `cdn.jsdelivr.net` | Leaflet 1.9.4 + Leaflet.markercluster 1.5.3 (loaded lazily on first map open) |
 | `tile.openstreetmap.org` | Map tiles |
 | `nominatim.openstreetmap.org` | Location geocoding (map search box) |
-| `fonts.googleapis.com` / `fonts.gstatic.com` | Google Fonts (Inter, Courier Prime) |
 
-All of these are load-on-demand and have graceful degradation — if any CDN is unavailable, the affected feature shows an error but the rest of the app continues to work.
+Everything else, including Leaflet and the fonts, is part of `dist/`. If one of these services is unavailable, only the feature that needs it is affected.
 
 ---
 
@@ -129,6 +127,9 @@ dist/
   assets/
     index-[hash].js    # all application JS, minified and tree-shaken
     index-[hash].css   # all application CSS
+    *.woff2            # fonts
+  us-states.json
+  third-party-licenses.txt   # keep this with the site: the licenses require it
 ```
 
 The hash suffix on JS and CSS files enables aggressive long-term browser caching — only the `index.html` (which references the hashed filenames) needs a short cache TTL.
@@ -178,7 +179,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
@@ -224,7 +225,7 @@ Every push to `main` runs tests, builds, and deploys. The live URL is:
 3. Set build settings:
    - **Build command:** `npm run build`
    - **Publish directory:** `dist`
-   - **Node version:** set to `20` under **Site configuration → Environment variables** as `NODE_VERSION=20`
+   - **Node version:** set to `22` under **Site configuration → Environment variables** as `NODE_VERSION=22`
 4. Click **Deploy site**
 
 Every push to `main` now builds and deploys automatically. Every pull request gets a unique preview URL (e.g., `https://deploy-preview-42--your-site.netlify.app`).
@@ -239,7 +240,7 @@ Commit this file to configure headers, redirects, and build settings in code rat
   publish   = "dist"
 
 [build.environment]
-  NODE_VERSION = "20"
+  NODE_VERSION = "22"
 
 # Single-page app: serve index.html for all routes
 [[redirects]]
@@ -293,7 +294,7 @@ netlify deploy --prod --dir=dist
    - **Framework preset:** None
    - **Build command:** `npm run build`
    - **Build output directory:** `dist`
-4. Under **Environment variables**, add `NODE_VERSION = 20`
+4. Under **Environment variables**, add `NODE_VERSION = 22`
 5. Click **Save and Deploy**
 
 Every push to `main` builds and deploys. Pull requests get preview URLs automatically.
@@ -449,7 +450,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
@@ -565,14 +566,13 @@ Expect `HTTP/2 200` and confirm HTTPS is enforced.
 
 ### Content-Security-Policy
 
-The app uses Vite-bundled JS and CSS (no inline scripts in the HTML), Leaflet loaded lazily from jsDelivr CDN, Google Fonts, and several external APIs:
+All scripts, styles and fonts come from the site itself, with no inline scripts in the HTML. Only the USGS and OpenStreetMap services are external:
 
 ```
 Content-Security-Policy:
   default-src 'self';
-  script-src 'self' https://cdn.jsdelivr.net;
-  style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net;
-  font-src https://fonts.gstatic.com;
+  script-src 'self';
+  style-src 'self' 'unsafe-inline';
   connect-src 'self'
                https://api.waterdata.usgs.gov
                https://nominatim.openstreetmap.org;
@@ -586,14 +586,12 @@ Content-Security-Policy:
 
 | Directive | Reason |
 |-----------|--------|
-| `script-src cdn.jsdelivr.net` | Leaflet and Leaflet.markercluster are loaded dynamically from jsDelivr |
 | `style-src 'unsafe-inline'` | Leaflet injects inline styles; D3 sets inline style attributes on SVG elements |
-| `style-src fonts.googleapis.com cdn.jsdelivr.net` | Google Fonts stylesheet + Leaflet CSS |
-| `font-src fonts.gstatic.com` | Google Fonts font files |
 | `connect-src 'self'` | State outlines and daily map files |
 | `connect-src api.waterdata.usgs.gov` | All USGS API calls |
 | `connect-src nominatim.openstreetmap.org` | Map location search (geocoding) |
 | `img-src tile.openstreetmap.org` | Leaflet map tiles |
+| `img-src data:` | Leaflet's small icons, which Vite puts inside the script and stylesheet |
 | `frame-ancestors 'none'` | Prevents clickjacking |
 | `form-action 'none'` | No forms in the app; blocks any injected form submission |
 
@@ -641,7 +639,7 @@ In GitHub → **Settings → Branches → Add branch protection rule** for `main
 - Require status checks to pass
 - Disallow force-pushes
 
-This project has had these rules since 2026-12-30. The required check is `test`, from `test.yml`. No reviewer is required, and admins can bypass the rules. Dependabot alerts and security updates, secret scanning and push protection are also on.
+This project has had these rules since 2026-12-30. The required check is `test`, from `test.yml`. No reviewer is required, and admins can bypass the rules. Dependabot alerts and security updates, secret scanning and push protection are also on. `.github/dependabot.yml` adds a monthly pull request with updates for the packages and the pinned Actions.
 
 ### Use environment-specific branches (optional)
 
@@ -715,6 +713,7 @@ GitHub Pages serves only static files. A backend addition requires migration. Be
 |---------|-------------|
 | `npm ci` | Clean install from lockfile (use in CI) |
 | `npm install` | Install/update deps (use locally) |
+| `npm run lint` | Run ESLint |
 | `npm test` | Run unit tests |
 | `npm run test:browser` | Build, then run the browser test in Chrome |
 | `npm run dev` | Start Vite dev server (localhost:5173) |

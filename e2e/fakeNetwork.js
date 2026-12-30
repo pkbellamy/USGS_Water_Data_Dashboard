@@ -1,5 +1,4 @@
 // Stands in for every outside service, so the browser test sends USGS nothing and works offline.
-import { readFileSync } from 'node:fs';
 
 /** Two gages in Delaware. The second has only temperature. */
 export const GAGES = [
@@ -80,16 +79,8 @@ export async function fakeNetwork(page, baseURL) {
                 if (features) return route.fulfill({ json: { type: 'FeatureCollection', features, links: [] }, headers: cors });
                 break;
             }
-            case 'cdn.jsdelivr.net': {   // the same files from npm; the page checks their integrity
-                const path = url.pathname.match(/^\/npm\/([^@/]+)@[^/]+\/(.+)$/);
-                const type = path[2].endsWith('.css') ? 'text/css' : 'text/javascript';
-                return route.fulfill({ body: readFileSync(`node_modules/${path[1]}/${path[2]}`), contentType: type, headers: cors });
-            }
             case 'tile.openstreetmap.org':
-            case 'fonts.gstatic.com':
                 return route.fulfill({ status: 204 });
-            case 'fonts.googleapis.com':
-                return route.fulfill({ body: '', contentType: 'text/css' });
         }
         problems.push(`unexpected request: ${url}`);
         return route.abort();

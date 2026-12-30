@@ -1,4 +1,4 @@
-// Keeps slow-changing USGS responses between visits, so the app sends fewer requests.
+// Keeps slow-changing answers (USGS data, place searches) between visits, so the app sends fewer requests.
 // Uses the browser's Cache Storage, which has far more room than localStorage and cannot
 // crowd out the user's watchlists. Without it, everything still works from the network.
 

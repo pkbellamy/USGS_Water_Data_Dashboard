@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-28
 - **Code reviewed:** `src/` as of `827ea73` on `review-full-audit` (unchanged since `3e6f10c`)
-- **Status (2026-12-30):** all four batches are done and live. What remains is a short list for the owner and the backlog. **To resume, see [Next steps](#next-steps).**
+- **Status (2026-12-30):** all four batches are done and live. So is the backlog. What remains is a short list of follow-ups. **To resume, see [Next steps](#next-steps).**
 
 This document merges three reports into one deduplicated list, ordered by risk to users:
 
@@ -46,14 +46,14 @@ As of 2026-12-30. Batches 1 to 4 went live with pull request #1, and a fix for l
 | [x] | Send USGS a follow-up about the early 429 errors, and ask whether one key may serve a public app through a proxy (sent 2026-12-30; text in `usgs-rate-limit-email-followup.txt`, a local file, not in git) | Done |
 | [ ] | Look for a reply from USGS, and add a proxy only if a condition in [Rate limits and API key](#rate-limits-and-api-key) is met | About January 11 |
 | [ ] | Decide whether the rules for `main` should apply to you too. As an admin you can bypass them. | Any time |
-| [ ] | Confirm or reverse the deletion of the additional parameters panel, and choose a license (see [Decisions needed](#decisions-needed)) | Any time |
+| [x] | Confirm the deletion of the additional parameters panel, and choose a license (MIT) | Done 2026-12-30 |
 
 **Claude, next session:**
 
 | | Action | When |
 |---|---|---|
-| [ ] | Check that the daily run and the site check have also worked on their schedule. So far both have only been started by hand. | Next session |
-| [ ] | Work through the [backlog](#backlog) | After that |
+| [ ] | Check that the site check has also run on its schedule. The daily run started on its own for the first time on 2026-12-30, about 8 hours late. | Next session |
+| [x] | Work through the [backlog](#backlog) | Done 2026-12-30 |
 | [ ] | Delete `scripts/compare-old-new.mjs` | After 2027-02-22, when the old service is gone |
 
 ---
@@ -273,7 +273,7 @@ Each batch gets its own commits. Each behavior fix gets a test that fails before
 | 2. Blocked tasks (**live**) | 8, 9, 10, 11, 12, 13, 17, 18, 25 | Before January 11 |
 | 3. USGS migration (**live**) | 1, 14, 15, 16, 27, 44 | **Live before January 25** |
 | 4. Safeguards (**live**) | 20, 28, 29, 30, 32, 38, 39 | Watchlist export before any change of web address |
-| [Backlog](#backlog) (**open**) | 19, 22, 23, 24, 26, 31, 33–37, 40–43 | After the migration |
+| [Backlog](#backlog) (**done**) | 19, 22, 23, 24, 26, 31, 33–37, 40–43 | After the migration |
 
 ### Batch 1: wrong data
 
@@ -330,7 +330,7 @@ Mostly small fixes in `main.js`, `chart.js`, `controls.js` and `series.js` that 
 - `scripts/build-daily-files.js` and a daily schedule in `deploy.yml`. Each state's file holds percentiles for yesterday to 7 days ahead, and also the gage list and sensor order, to save requests. A deployment first copies the live files, so a failed state keeps its last good one. Run locally for Delaware (3 seconds) and Puerto Rico.
 - The map makes one readings request per state, plus one for gages with several sensors if there is no daily file. Without the file, percentiles are fetched only for gages in view.
 - Item 14: buttons switch sensors, and each sensor gets its own percentiles. Item 15: times are in the gage's zone, and the CSV column is now `datetime_utc`. Item 16: failures have their own status and are retried on the next pan or zoom; reverse flow is labelled.
-- The additional parameters panel (item 42) is deleted, because its input no longer exists. The choices for items 15 and 42 follow the recommendations under "Decisions needed"; the owner has not confirmed them.
+- The additional parameters panel (item 42) is deleted, because its input no longer exists. The choices for items 15 and 42 follow the recommendations under "Decisions needed". The owner confirmed the one for item 42 on 2026-12-30.
 
 **Differs from the plan below:** the map uses `continuous` with `state_code`, not `latest-continuous`, because the trend needs two readings.
 
@@ -450,20 +450,21 @@ GitHub limits: scheduled workflows run only from the default branch, can run lat
 
 **Part 1 (map and sidebar):** live since 2026-12-30 (pull request #4). It covers 19, 22, 23, 33, 34, 36, 41 and the daily run that hid its failure. Item 26 needed no work. The CSV files now start with a byte order mark, which some scripts may need to allow for.
 
-**Part 2 (chart):** written and tested on `fix-backlog-chart` on 2026-12-30; not merged. It covers 24, 31, 35 and 37. A live request confirmed item 37's example: site 03159540 has 60 years for February 28 and 15 for February 29.
+**Part 2 (chart):** live since 2026-12-30 (pull request #6). It covers 24, 31, 35 and 37. A live request confirmed item 37's example: site 03159540 has 60 years for February 28 and 15 for February 29.
 
-**Next:** housekeeping (40, 42, 43, Dependabot updates). The Medium and Low tables describe each item; their line numbers are from before batches 1 to 4.
+**Part 3 (housekeeping):** done on `housekeeping` on 2026-12-30 as version 0.38.0. It covers 40, 42, 43 and Dependabot updates. The large modules were left as they are: splitting them is a high risk for little gain.
+
+The Medium and Low tables describe each item; their line numbers are from before batches 1 to 4.
 
 | Items | Status |
 |---|---|
 | 19, 22, 23, 33, 34, 36, 41 | Done in part 1 |
 | 26 | Closed: confirmed fixed by batch 3, with tests |
-| 42 | The additional parameters panel is gone. Other dead code and a linter are open. |
-| 24, 31, 35, 37 | Done in part 2, not live yet |
-| 40, 43 | Open |
+| 24, 31, 35, 37 | Done in part 2 |
+| 40, 42, 43 | Done in part 3 |
 
 New since the audit:
-- **Updates for pinned Actions.** Dependabot now covers security updates only. A `.github/dependabot.yml` for `github-actions` and `npm` would keep the pinned versions current.
+- **Updates for pinned Actions.** Done in part 3: `.github/dependabot.yml` asks for monthly updates of the Actions and the npm packages.
 - **A daily run that updates nothing still shows as successful.** Done in part 1: the run now fails when no state succeeds, after publishing what it has.
 
 ---
@@ -475,5 +476,5 @@ New since the audit:
 | How to handle USGS rate limits (**decided 2026-12-28, proxy confirmed 2026-12-29**) | Decides whether the app needs a server | No key for live requests, plus a daily job with a key for percentiles. No proxy at launch; add one only as a fallback if needed. See [Rate limits and API key](#rate-limits-and-api-key). |
 | Which time zone to show (item 15; **built as recommended**) | Affects tooltips, axis, popups and exports | The gage's local time, clearly labelled |
 | Renaming the CSV time column (item 15; **built as recommended**) | Breaks scripts that read `datetime` | Rename it and note the change in the README |
-| Finish or delete the additional parameters panel (item 42; **deleted, owner has not confirmed**) | It has never been able to appear | Delete it unless you want the feature |
-| License (item 43; **open**) | Others have no stated right to reuse the code | Repository owner's choice |
+| Finish or delete the additional parameters panel (item 42; **deleted, confirmed 2026-12-30**) | It has never been able to appear | Delete it unless you want the feature |
+| License (item 43; **MIT, decided 2026-12-30**) | Others have no stated right to reuse the code | Repository owner's choice |

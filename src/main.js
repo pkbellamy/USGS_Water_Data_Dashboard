@@ -16,7 +16,7 @@ import {
 } from './ui/stats.js';
 import { openBrowseMap, closeBrowseMap, zoomBrowseMapToState, clearSavedMapState, hasSavedMapState } from './ui/browseMap.js';
 import {
-    initWatchlistDrawer, openWatchlistDrawer, closeWatchlistDrawer, refreshWatchlistDrawer,
+    initWatchlistDrawer, closeWatchlistDrawer, refreshWatchlistDrawer,
     updateWatchlistStar, showWatchlistStarMessage,
 } from './ui/watchlistDrawer.js';
 import {

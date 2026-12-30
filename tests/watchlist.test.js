@@ -353,7 +353,7 @@ describe('addEntryToActiveList', () => {
     });
 
     it('allows same site+param in different lists', () => {
-        const d1 = createList('List 1');
+        createList('List 1');
         addEntryToActiveList({ siteId: '01333000', siteLabel: 'G', paramCd: '00060', paramLabel: 'Flow' });
         createList('List 2');
         const { result } = addEntryToActiveList({

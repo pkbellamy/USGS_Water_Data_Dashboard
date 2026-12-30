@@ -550,7 +550,6 @@ html, body {
 }
 
 .map-link-btn:hover { text-decoration: underline; }
-.map-link-err { font-size: 0.82em; color: #c33; }
 
 .mini-map-popover {
     margin-top: 10px;

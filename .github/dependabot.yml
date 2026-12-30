@@ -1,0 +1,21 @@
+# One pull request a month for each group. Security updates come as soon as they are needed.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      minor-and-patch:   # a major version gets its own pull request
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: leaflet   # leaflet.markercluster does not work with Leaflet 2
+        update-types: ['version-update:semver-major']

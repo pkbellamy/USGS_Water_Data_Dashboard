@@ -1,4 +1,4 @@
-import { QUALIFIER_CODES, OSM_BASE_URL, CONDITION_COLORS, getParamName, getParamUnit } from '../constants.js';
+import { QUALIFIER_CODES, OSM_BASE_URL, CONDITION_COLORS, getParamUnit } from '../constants.js';
 import { calculateTrend, validReadings, classifyCondition, CONDITION_DISPLAY } from '../utils/stats.js';
 import { escapeHtml, formatRelativeTime } from '../utils/format.js';
 import { toMonthDay } from '../utils/timezone.js';
