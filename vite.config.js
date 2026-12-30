@@ -30,6 +30,9 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // The oldest browsers with everything the code calls, such as Object.hasOwn and .at().
+    // Set here because Vite's own default moves up with its major versions. Also in the README.
+    target: ['chrome93', 'edge93', 'firefox95', 'safari15.4'],
   },
   test: {
     environment: 'node',

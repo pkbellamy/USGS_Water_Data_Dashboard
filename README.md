@@ -58,7 +58,7 @@ git push
 ## Requirements
 
 - **Node.js 22.13+, 24 or 26+** and **npm** (for the Vite dev server and build)
-- A modern browser with JavaScript enabled — Chrome 80+, Firefox 75+, Safari 14+, or Edge 80+
+- A modern browser with JavaScript enabled — Chrome 93+, Edge 93+, Firefox 95+, or Safari 15.4+ (2022 or later)
 - An internet connection to fetch data from the USGS API and map tiles from OpenStreetMap
 
 ---
