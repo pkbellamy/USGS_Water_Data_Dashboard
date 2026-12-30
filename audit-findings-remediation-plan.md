@@ -41,7 +41,7 @@ As of 2026-12-30. Batches 1 to 4 went live with pull request #1, and a fix for l
 
 | | Action | When |
 |---|---|---|
-| [ ] | Update any scripts that read the CSV `datetime` column; it is now `datetime_utc`. After backlog part 1 is merged, files also start with a byte order mark (read them as `utf-8-sig`). | Now |
+| [ ] | Update any scripts that read the CSV `datetime` column; it is now `datetime_utc`. Since 2026-12-30 files also start with a byte order mark (read them as `utf-8-sig`). | Now |
 | [ ] | Make sure GitHub emails you about failed Actions runs (personal notification settings). Without this, the site check can fail unnoticed. | Now |
 | [x] | Send USGS a follow-up about the early 429 errors, and ask whether one key may serve a public app through a proxy (sent 2026-12-30; text in `usgs-rate-limit-email-followup.txt`, a local file, not in git) | Done |
 | [ ] | Look for a reply from USGS, and add a proxy only if a condition in [Rate limits and API key](#rate-limits-and-api-key) is met | About January 11 |
@@ -448,20 +448,20 @@ GitHub limits: scheduled workflows run only from the default branch, can run lat
 
 ### Backlog
 
-**Part 1 (map and sidebar):** written and tested on `fix-backlog-map` on 2026-12-30; not merged. It covers 19, 22, 23, 33, 34, 36, 41 and the daily run that hid its failure. Item 26 needed no work. The CSV files now start with a byte order mark, which some scripts may need to allow for.
+**Part 1 (map and sidebar):** live since 2026-12-30 (pull request #4). It covers 19, 22, 23, 33, 34, 36, 41 and the daily run that hid its failure. Item 26 needed no work. The CSV files now start with a byte order mark, which some scripts may need to allow for.
 
 **Next:** the chart (24, 31, 35, 37), then housekeeping (40, 42, 43, Dependabot updates). The Medium and Low tables describe each item; their line numbers are from before batches 1 to 4.
 
 | Items | Status |
 |---|---|
-| 19, 22, 23, 33, 34, 36, 41 | Done in part 1, not live yet |
+| 19, 22, 23, 33, 34, 36, 41 | Done in part 1 |
 | 26 | Closed: confirmed fixed by batch 3, with tests |
 | 42 | The additional parameters panel is gone. Other dead code and a linter are open. |
 | 24, 31, 35, 37, 40, 43 | Open |
 
 New since the audit:
 - **Updates for pinned Actions.** Dependabot now covers security updates only. A `.github/dependabot.yml` for `github-actions` and `npm` would keep the pinned versions current.
-- **A daily run that updates nothing still shows as successful.** Done in part 1, not live yet: the run now fails when no state succeeds, after publishing what it has.
+- **A daily run that updates nothing still shows as successful.** Done in part 1: the run now fails when no state succeeds, after publishing what it has.
 
 ---
 
