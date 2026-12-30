@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-28
 - **Code reviewed:** `src/` as of `827ea73` on `review-full-audit` (unchanged since `3e6f10c`)
-- **Status:** batches 1 and 2 are done on the local branches `fix-batch-1-wrong-data` and `fix-batch-2` (not merged or deployed). Batch 3 is done on `fix-batch-3` (not merged or live). Batch 4 has not started. **To resume, see [Next steps](#next-steps).**
+- **Status:** batches 1 and 2 are done on the local branches `fix-batch-1-wrong-data` and `fix-batch-2` (not merged or deployed). Batch 3 is done on `fix-batch-3` and batch 4, except the GitHub settings, on `fix-batch-4` (neither merged nor live). **To resume, see [Next steps](#next-steps).**
 
 This document merges three reports into one deduplicated list, ordered by risk to users:
 
@@ -35,17 +35,16 @@ This document merges three reports into one deduplicated list, ordered by risk t
 
 As of 2026-12-29. All work is in local commits; nothing has been pushed.
 
-**Claude, next session:** start batch 4.
-1. Create a branch off `fix-batch-3`. Make local commits only.
-2. Do step 3 first: watchlist backup, export and import. Keep a copy of the saved data before damaged entries are dropped.
-3. Do steps 1, 2, 4 and 5 of [Batch 4](#batch-4-safeguards). Step 6 needs the owner.
+**Claude, next session:** help the owner go live (below). After that, the backlog.
 
 **Owner:**
 1. Now: reply to the USGS email with question 3 from `usgs-rate-limit-email.txt` (early 429 errors). Also ask whether one key may serve a public app through a proxy.
 2. By about January 11: check for a USGS reply. Go live without a proxy unless one of the conditions in [Rate limits and API key](#rate-limits-and-api-key) is met.
-3. **Before January 25:** approve pushing and merging batches 1 to 3, so batch 3 is live.
+3. **Before January 25:** approve pushing and merging batches 1 to 4, so batch 3 is live. `fix-batch-4` contains all of them.
 4. Right after merging: run `gh workflow run deploy.yml` and look for warnings about states that were not updated. This run also shows how USGS treats several hundred requests with a key.
-5. Update any scripts that read the CSV `datetime` column; it is now `datetime_utc`.
+5. When that run has finished, run `gh workflow run monitor.yml`. It should pass; before then it reports the daily files as missing.
+6. Approve the GitHub settings in step 6 of [Batch 4](#batch-4-safeguards).
+7. Update any scripts that read the CSV `datetime` column; it is now `datetime_utc`.
 
 ---
 
@@ -222,7 +221,7 @@ USGS says delays may be adjusted, but does not expect to move the February 22 da
 | # | Problem | Where | Fix | Sources | Check | Batch |
 |---|---|---|---|---|---|---|
 | 31 | Chart does not resize with the window or sidebar | `src/ui/chart.js:212` | Add a `ResizeObserver`; also call the map's `invalidateSize()` | CR39 | Read | Backlog |
-| 32 | Star goes stale after removing an entry, switching lists or deleting a list | `src/ui/watchlistDrawer.js` | Call `updateWatchlistStar` after each | CR40 | Read | Backlog |
+| 32 | Star goes stale after removing an entry, switching lists or deleting a list | `src/ui/watchlistDrawer.js` | Call `updateWatchlistStar` after each | CR40 | Read | 4 (done) |
 | 33 | DC and Puerto Rico are missing from the sidebar; inset clicks do not update it | `src/constants.js`; `src/ui/browseMap.js:572, 618` | Add both areas; call `_onMapStateSelect` from the insets | CR36, 61 | Read | Backlog |
 | 34 | Out-of-date map details: popup stuck on "Loading", old status text, list ignores the name filter | `src/ui/browseMap.js:662, 825, 945` | Refresh the open popup, status and list when data or filters change | CR57, 58, 60 | Read | Backlog |
 | 35 | Chart polish: bands end at midnight, tooltip overflows and flickers, repeated dates on short ranges, legend overlap | `src/utils/stats.js:38-50`; `src/ui/chart.js:154, 178, 225, 337, 463, 538` | Extend bands to the end; flip the tooltip near the edge; ignore pointer events on `.stats-line`; show hours on short ranges; measure the legend | CR47, 49, 50, 51, 52 | Read | Backlog |
@@ -259,8 +258,8 @@ Each batch gets its own commits. Each behavior fix gets a test that fails before
 | 1. Wrong data (**done**) | 2, 3, 4, 5, 6, 7, 21 | First |
 | 2. Blocked tasks (**done**) | 8, 9, 10, 11, 12, 13, 17, 18, 25 | Before January 11 |
 | 3. USGS migration (**written, not live**) | 1, 14, 15, 16, 27, 44 | **Live before January 25** |
-| 4. Safeguards (**next**) | 20, 28, 29, 30, 38, 39 | Watchlist export before any change of web address |
-| Backlog | 19, 22, 23, 24, 26, 31–37, 40–43 | After the migration |
+| 4. Safeguards (**written, not live**; step 6 open) | 20, 28, 29, 30, 38, 39 | Watchlist export before any change of web address |
+| Backlog | 19, 22, 23, 24, 26, 31, 33–37, 40–43 | After the migration |
 
 ### Batch 1: wrong data
 
@@ -410,7 +409,14 @@ GitHub limits: scheduled workflows run only from the default branch, can run lat
 
 ### Batch 4: safeguards
 
-**Status:** not started as of 2026-12-29. Next: branch off `fix-batch-3` and do steps 1 to 5 as local commits. Start with step 3, because damaged watchlist entries are lost for good at the next save. Step 6 needs the owner. The checks in steps 4 and 5 only run once they are on GitHub.
+**Status:** steps 1 to 5 are done on `fix-batch-4` (2026-12-29), in local commits. Step 6 needs the owner. The workflows have not run yet: that needs GitHub.
+
+- Step 1: `npm audit` now reports nothing. Vitest went from 3 to 5 without changes to the tests.
+- Step 2: both calls are escaped.
+- Step 3: export, import, a copy of damaged data (up to 5, in `usgs_watchlist_backup`), and messages for failed saves. If the copy cannot be stored, the damaged data is not replaced. Import only adds.
+- Step 4: `test.yml` runs the unit and browser tests on pull requests and before each deployment. All Actions are on their latest version and pinned. The browser test covers items 8 and 25 (it fails when either fix is removed) and comparison charts. Rollback steps are in `DEPLOYMENT.md`.
+- Step 5: `monitor.yml` runs twice a day. Run locally on 2026-12-29 against the live site and USGS, everything passed except the daily files, which do not exist until batch 3 is live. It warns 10 days before GitHub would turn the schedules off, because after that it could not run itself.
+- Also fixed: item 32 (stale star), because importing would have made it worse.
 
 **From earlier batches:**
 - Step 3: keep a copy of the saved watchlists before damaged entries are dropped (batch 2 notes).
@@ -422,7 +428,7 @@ GitHub limits: scheduled workflows run only from the default branch, can run lat
 3. Add watchlist backup, export and import.
 4. Run tests on pull requests, update the Actions and add a browser smoke test.
 5. Add the scheduled site and API check.
-6. Change the GitHub settings: branch protection, Dependabot and secret scanning. **The repository owner needs to do or approve this.**
+6. Change the GitHub settings: branch protection (require the `test` check), Dependabot and secret scanning. The Actions are now pinned, so Dependabot should also cover `github-actions`. **The repository owner needs to do or approve this.**
 
 ---
 
