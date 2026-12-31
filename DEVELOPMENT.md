@@ -8,7 +8,7 @@ This document covers everything needed to run, test, and build the application l
 
 | Requirement | Version | Check |
 |-------------|---------|-------|
-| Node.js | 22.13 or later, 24, or 26 or later | `node --version` |
+| Node.js | 22.22.2 or later, 24.15 or later, or 26 or later | `node --version` |
 | npm | 10 or later (ships with Node 22) | `npm --version` |
 | Git | any modern version | `git --version` |
 
@@ -39,7 +39,7 @@ npm run dev
 Starts the Vite development server. Output will look like:
 
 ```
-  VITE v6.x.x  ready in 180 ms
+  VITE v8.x.x  ready in 180 ms
 
   ➜  Local:   http://localhost:5173/
   ➜  Network: use --host to expose
