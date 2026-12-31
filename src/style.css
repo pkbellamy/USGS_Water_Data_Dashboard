@@ -969,6 +969,13 @@ html, body {
 }
 
 /* ─── Browse-map in-map controls (Leaflet custom controls) ───────────────────── */
+/* Below + and − in Leaflet's zoom control, which styles the links in it */
+.leaflet-bar a.bm-home-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
 .bm-search-control {
     display: flex;
     gap: 6px;

@@ -121,6 +121,7 @@ Then reload the page. Alternatively, open the app in a private/incognito window 
 - Default view: contiguous 48 states (CONUS fitBounds); Alaska, Hawaii, and Puerto Rico shown as interactive inset mini-maps (bottom-left row)
 - **Hover a marker** → popup with live current conditions: discharge value @ HH:MM TZ, relative time ("36 minutes ago"), percentile condition ("Much below normal for this day-of-year"), and trend (Rising / Remaining steady / Falling); popup stays open while hovering so **Load Full Data →** button remains clickable
 - **Color-coded markers** by streamflow percentile condition (USGS scheme): navy = **High** (above the record maximum for that day of year), blue = much above normal (>P90), teal = above normal (P76–P90), green = normal (P25–P75), orange = below normal (P10–P24), dark red = much below normal (<P10), maroon-black = **Low** (below the record minimum for that day of year), gold = not flowing, white = not ranked, gray = no recent data; a legend appears in the bottom-right corner of the map; colors populate asynchronously after markers load (parallel batch IV + stats fetch per state). Each state's markers appear as soon as that state's own request returns. **Not ranked:** a gage is left white when it has fewer than 20 years of data for the current calendar day (`MIN_RANK_YEARS` in `src/constants.js`) or no usable statistics; the same rule suppresses the condition label in the chart tooltip and stats panel
+- **Home button:** the house below the map's **+** and **−** returns to the default view and clears the state filter; gages already loaded stay, and so does the gage name filter
 - **Location search:** floating search box inside the map accepts city, town, state, or zip code and zooms to the result (Nominatim/OSM); results are kept in the browser for a week
 - **State selection:** click any state polygon directly on the map, or use the floating state dropdown (top-right), to zoom to that state, highlight its boundary with a dashed blue outline, populate the sidebar State and Gage dropdowns, and filter the map markers to show only that state's gages; state polygons show a light blue tint on hover for discoverability
 - **State marker filter:** selecting a state (by polygon click or either dropdown) hides all out-of-state gage markers — only the selected state's gages remain visible on the map; a red **"✕ Clear filter"** button appears in the status bar to restore all loaded markers and resume normal viewport mode
@@ -242,6 +243,10 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 ---
 
 ## Changelog
+
+### Unreleased
+
+- Added: A home button on the map, below + and −, returns to the full view and clears the state filter
 
 ### 0.38.0 — 2026-12-30 — Housekeeping
 
