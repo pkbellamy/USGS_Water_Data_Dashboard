@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { feature, stubUsgs } from './helpers.js';
@@ -61,6 +61,48 @@ describe('the daily file script', () => {
             stubUsgs({ 'monitoring-locations': () => 403 });
             await script.main([folder, '--states', 'DE,RI']);
             expect(readFileSync(output, 'utf8')).toBe('updated=0\n');
+        } finally {
+            rmSync(folder, { recursive: true });
+            vi.unstubAllEnvs();
+            vi.restoreAllMocks();
+        }
+    });
+
+    it('retries live files, and tells one that is not there from one that could not be downloaded', async () => {
+        const folder = mkdtempSync(join(tmpdir(), 'daily-')), tries = {};
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        vi.stubGlobal('fetch', vi.fn(async url => {
+            const state = String(url).slice(-7, -5);
+            tries[state] = (tries[state] ?? 0) + 1;
+            if (state === 'RI') return new Response('', { status: 404 });
+            if (state === 'SD' || (state === 'ND' && tries.ND === 1)) throw new TypeError('fetch failed');
+            if (state === 'VT') return new Response(new ReadableStream({ start: c => c.error(new Error('broken off')) }));
+            return Response.json({ gages: [{}] });
+        }));
+        try {
+            const unread = await script.reuseLiveFiles(folder, 'https://example.org/app/', ['DE', 'ND', 'RI', 'SD', 'VT'], 0);
+            expect(unread.sort()).toEqual(['SD', 'VT']);
+            expect(readdirSync(folder).sort()).toEqual(['DE.json', 'ND.json']);
+            expect(tries).toEqual({ DE: 1, ND: 2, RI: 3, SD: 3, VT: 3 });
+        } finally {
+            rmSync(folder, { recursive: true });
+            vi.restoreAllMocks();
+        }
+    });
+
+    it('stops a deployment that would delete a live file', async () => {
+        const folder = mkdtempSync(join(tmpdir(), 'daily-'));
+        const run = (...more) => script.main([folder, '--states', 'SD', '--reuse-from', 'https://example.org/app/', ...more]);
+        vi.stubEnv('USGS_API_KEY', 'refused');
+        vi.stubEnv('GITHUB_OUTPUT', '');
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        vi.stubGlobal('setTimeout', fn => { queueMicrotask(fn); });
+        try {
+            vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 503 })));
+            await expect(run('--reuse-only')).rejects.toThrow(/live files of: SD/);
+            await expect(run()).rejects.toThrow(/live files of: SD/);
+            vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 404 })));
+            await expect(run('--reuse-only')).resolves.toBeUndefined();
         } finally {
             rmSync(folder, { recursive: true });
             vi.unstubAllEnvs();

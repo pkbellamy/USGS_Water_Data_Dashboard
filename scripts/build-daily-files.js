@@ -5,6 +5,8 @@
 //
 // --reuse-from downloads the files that are live now, so that a state that fails keeps its
 // last good file. --reuse-only stops after that, for deployments that are not the daily run.
+// A deployment replaces the whole site, so the script fails rather than drop a live file that
+// it could not download.
 // The API key is read from USGS_API_KEY. Without one, only a state or two fit in the hourly
 // limit, so on GitHub the script then only reuses files.
 
@@ -20,6 +22,8 @@ import { mapLimit } from '../src/api/waterdata.js';
 const DISCHARGE   = '00060';
 const GAGE_HEIGHT = '00065';
 const DAYS_AHEAD  = 7;      // so that a few late or failed runs do no harm
+const REUSE_TRIES = 3;
+const RETRY_AFTER_MS = 5_000;
 const MIN_SHARE   = 0.8;    // a file that lost more than a fifth of its gages is not trusted
 
 /** Days to cover, starting yesterday because the day changes later in the west than in UTC. */
@@ -81,19 +85,38 @@ export function problemWith(file, previous) {
     return null;
 }
 
-async function _reuse(folder, siteUrl, states) {
-    let reused = 0;
+/**
+ * Copy the live files to the folder.
+ * @returns {Promise<string[]>} the states whose file may be live but could not be downloaded
+ */
+export async function reuseLiveFiles(folder, siteUrl, states, retryAfterMs = RETRY_AFTER_MS) {
+    const absent = [], unread = [];
     await mapLimit(states, 6, async state => {
-        try {
-            const response = await fetch(new URL(`daily/${state}.json`, siteUrl), { signal: AbortSignal.timeout(30_000) });
-            if (!response.ok) return;
-            const text = await response.text();
-            if (!JSON.parse(text).gages?.length) return;
-            await writeFile(join(folder, `${state}.json`), text);
-            reused++;
-        } catch { /* nothing to reuse for this state */ }
+        for (let tries = 1; ; tries++) {
+            let status, problem;
+            try {
+                const response = await fetch(new URL(`daily/${state}.json`, siteUrl), { signal: AbortSignal.timeout(30_000) });
+                status = response.status;
+                if (!response.ok) throw new Error(`answered ${status}`);
+                status = null;   // a download that breaks off says nothing about the file
+                const text = await response.text();
+                status = response.status;
+                if (!JSON.parse(text).gages?.length) throw new Error('has no gages');
+                await writeFile(join(folder, `${state}.json`), text);
+                return;
+            } catch (error) { problem = error.message; }
+            if (tries < REUSE_TRIES) {
+                await new Promise(r => setTimeout(r, retryAfterMs));
+                continue;
+            }
+            console.log(`::warning::The live file of ${state} was not reused: ${problem}`);
+            // 404: there is nothing to lose. A damaged file is not worth keeping either.
+            (status === 404 || status === 200 ? absent : unread).push(state);
+            return;
+        }
     });
-    console.log(`Reused ${reused} of ${states.length} live files.`);
+    console.log(`Reused ${states.length - absent.length - unread.length} of ${states.length} live files.`);
+    return unread;
 }
 
 /** Tell the workflow how many states were updated. It fails the run, after publishing, if none were. */
@@ -108,13 +131,17 @@ export async function main(args) {
     const states = valueOf('--states')?.split(',') ?? Object.keys(STATE_FIPS);
 
     await mkdir(folder, { recursive: true });
-    if (valueOf('--reuse-from')) await _reuse(folder, valueOf('--reuse-from'), states);
-    if (args.includes('--reuse-only')) return;
+    const unread = valueOf('--reuse-from') ? await reuseLiveFiles(folder, valueOf('--reuse-from'), states) : [];
+    const stopIfLost = lost => {
+        if (lost.length) throw new Error(`Deploying now would delete the live files of: ${lost.join(', ')}. Run the workflow again.`);
+    };
+    if (args.includes('--reuse-only')) return stopIfLost(unread);
 
     const key     = process.env.USGS_API_KEY;
     const options = key ? { headers: { 'X-Api-Key': key } } : {};
     if (!key && process.env.CI) {
         console.log('::warning::USGS_API_KEY is not set, so the daily files were not updated.');
+        stopIfLost(unread);
         await _report(0);
         return;
     }
@@ -140,6 +167,7 @@ export async function main(args) {
     }
     // Files that did succeed are still published, so this does not fail the deployment
     if (failed.length) console.log(`::warning::Not updated: ${failed.join(', ')}`);
+    stopIfLost(failed.filter(state => unread.includes(state)));
     await _report(states.length - failed.length);
 }
 
