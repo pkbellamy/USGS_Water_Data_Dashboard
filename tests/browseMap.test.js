@@ -26,7 +26,9 @@ function fakeLeaflet() {
     };
     const makeMap = () => {
         const handlers = {};
-        const controls = [];
+        const controls = [], zoomBox = document.createElement('div');
+        document.getElementById('browseMapContainer').append(zoomBox);
+        controls.push(zoomBox);
         let bounds, zoom;
         // Like Leaflet on a long jump: the view changes and moveend fires before returning
         const move = (b, z) => { bounds = b; zoom = z; handlers.moveend?.(); };
@@ -41,6 +43,7 @@ function fakeLeaflet() {
                     lat >= bounds[0][0] && lat <= bounds[1][0] && lon >= bounds[0][1] && lon <= bounds[1][1]),
             }),
             getZoom: () => zoom,
+            zoomControl: { getContainer: () => zoomBox },
             getCenter: () => ({ lat: (bounds[0][0] + bounds[1][0]) / 2, lng: (bounds[0][1] + bounds[1][1]) / 2 }),
             addControl(c) { const el = c.onAdd(); controls.push(el); document.getElementById('browseMapContainer').append(el); },
             addLayer() {}, removeLayer() {}, invalidateSize() {},
@@ -247,6 +250,22 @@ describe('the state filter', () => {
         map.setView({ lat: 39, lng: -75.5 }, 4);
         $('.bm-clear-filter-btn').click();
         expect(status()).toMatch(/^1 gages loaded .* zoom in to load more/);
+    });
+});
+
+describe('the home button', () => {
+    it('shows the full map again, without the state filter, and keeps the gages', async () => {
+        await browseMap.openBrowseMap(vi.fn());
+        const start = map.getCenter();
+        browseMap.zoomBrowseMapToState('TX');
+        await flush();
+        expect(map.getCenter()).not.toEqual(start);
+        $('.bm-home-btn').click();
+        await flush();
+        expect(map.getCenter()).toEqual(start);
+        expect($('.bm-state-select').value).toBe('');
+        expect(status()).toMatch(/^1 gages loaded/);
+        expect(fetchSitesForState).toHaveBeenCalledTimes(1);
     });
 });
 

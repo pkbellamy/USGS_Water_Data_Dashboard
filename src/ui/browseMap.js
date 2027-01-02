@@ -260,8 +260,9 @@ function _setupMapLayers() {
     _addStateGeoLayer();          // state boundary polygons — added then sent to back
 }
 
-/** Add all custom controls (search, state zoom, name filter, legend, insets). */
+/** Add all custom controls (home, search, state zoom, name filter, legend, insets). */
 function _addMapControls() {
+    _addHomeButton();
     _addSearchControl();
     _addStateControl();
     _addNameFilterControl();
@@ -328,6 +329,27 @@ export async function openBrowseMap(onSelect, onMapStateSelect = null, onViewpor
 }
 
 // ── Leaflet in-map controls ───────────────────────────────────────────────────
+
+/** Button below + and −, in the same box, that goes back to the full map. */
+function _addHomeButton() {
+    const btn = L.DomUtil.create('a', 'bm-home-btn');
+    btn.href  = '#';
+    btn.title = 'Show the full map';
+    btn.setAttribute('role', 'button');
+    btn.setAttribute('aria-label', btn.title);
+    btn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">' +
+        '<path d="M12 3 2 12h3v8h5v-6h4v6h5v-8h3z"/></svg>';
+    L.DomEvent.disableClickPropagation(btn);
+    btn.addEventListener('click', e => { e.preventDefault(); _showFullMap(); });
+    _map.zoomControl.getContainer().append(btn);
+}
+
+/** Go to the lower 48 states, without the state filter. The gages that are loaded stay. */
+function _showFullMap() {
+    if (_stateFilter) _resetStateFilter();
+    _map.fitBounds(CONUS_BOUNDS, { padding: [10, 10], animate: false });
+    _updateInsetsVisibility();   // zoomend does not fire if only the position changed
+}
 
 function _addSearchControl() {
     const SearchControl = L.Control.extend({

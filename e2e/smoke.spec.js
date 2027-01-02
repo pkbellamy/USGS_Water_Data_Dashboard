@@ -155,6 +155,18 @@ test('clears a state filter, returns to the map, and follows a click on an inset
     await expect(page.locator('#browseMapStatus')).toContainText('gages in Puerto Rico');
 });
 
+test('goes back to the full map with the home button', async ({ page }) => {
+    const inset = page.locator('.bm-inset-label', { hasText: 'Puerto Rico' });
+    await expect(inset).toBeVisible();
+    await page.locator('.bm-state-select').selectOption('DE');
+    await expect(page.locator('#browseMapStatus')).toContainText('gages in Delaware');
+    await expect(inset).toBeHidden();
+    await page.getByRole('button', { name: 'Show the full map' }).click();
+    await expect(inset).toBeVisible();
+    await expect(page.locator('.bm-state-select')).toHaveValue('');
+    await expect(page.locator('#browseMapStatus')).toContainText('2 gages loaded');
+});
+
 test('saves a gage, and moves the watchlist to a browser without one', async ({ page }) => {
     await loadSite(page, FLOW);
     await page.locator('#watchlistStar').click();
