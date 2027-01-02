@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-28
 - **Code reviewed:** `src/` as of `827ea73` on `review-full-audit` (unchanged since `3e6f10c`)
-- **Status (2026-12-30):** all four batches are done and live. So is the backlog. What remains is a short list of follow-ups. **To resume, see [Next steps](#next-steps).**
+- **Status (2027-01-02):** all four batches are done and live. So is the backlog. What remains is a short list of follow-ups. **To resume, see [Next steps](#next-steps).**
 
 This document merges three reports into one deduplicated list, ordered by risk to users:
 
@@ -35,24 +35,30 @@ This document merges three reports into one deduplicated list, ordered by risk t
 
 ## Next steps
 
-As of 2026-12-30. Batches 1 to 4 went live with pull request #1, and a fix for long USGS queries with #2. The daily run then made the map files for all 52 areas, and the site check passed. The backlog followed with #4 to #7 (version 0.38.0), and Vite 8 and other package updates with #8 to #13. The live site was checked after the last one.
+As of 2027-01-02. Batches 1 to 4 went live with pull request #1, and a fix for long USGS queries with #2. The daily run then made the map files for all 52 areas, and the site check passed. The backlog followed with #4 to #7 (version 0.38.0), and Vite 8 and other package updates with #8 to #13. The live site was checked after the last one.
+
+Since then:
+
+- **Lost map file (#15):** the first scheduled site check, on 2026-12-30, found that South Dakota's daily map file was missing. One failed download during the deployment of #8 had removed it. Downloads are now retried, and a deployment stops rather than lose a file. A manual run restored the file, and every scheduled check since has passed (four by 2027-01-01).
+- **Home button (#16):** a button on the map returns to the full view. It was not part of the audit.
 
 **Owner:**
 
 | | Action | When |
 |---|---|---|
-| [ ] | Update any scripts that read the CSV `datetime` column; it is now `datetime_utc`. Since 2026-12-30 files also start with a byte order mark (read them as `utf-8-sig`). | Now |
-| [ ] | Make sure GitHub emails you about failed Actions runs (personal notification settings). Without this, the site check can fail unnoticed. | Now |
+| [x] | Update any scripts that read the CSV `datetime` column; it is now `datetime_utc`. Since 2026-12-30 files also start with a byte order mark (read them as `utf-8-sig`). None were found on the owner's Mac; Box and other computers were not searched. | Searched 2026-12-31 |
+| [ ] | Decide which other personal scripts that call `waterservices.usgs.gov` are still in use, and move those to the new API | Before January 25 |
+| [ ] | Make sure GitHub emails you about failed Actions runs (personal notification settings). Without this, the site check can fail unnoticed. To test: was there an email about the failed check on 2026-12-30 at 21:42 UTC? | Now |
 | [x] | Send USGS a follow-up about the early 429 errors, and ask whether one key may serve a public app through a proxy (sent 2026-12-30; text in `usgs-rate-limit-email-followup.txt`, a local file, not in git) | Done |
 | [ ] | Look for a reply from USGS, and add a proxy only if a condition in [Rate limits and API key](#rate-limits-and-api-key) is met | About January 11 |
-| [ ] | Decide whether the rules for `main` should apply to you too. As an admin you can bypass them. | Any time |
+| [x] | Decide whether the rules for `main` should apply to you too. They do. | Done 2026-12-31 |
 | [x] | Confirm the deletion of the additional parameters panel, and choose a license (MIT) | Done 2026-12-30 |
 
 **Claude, next session:**
 
 | | Action | When |
 |---|---|---|
-| [ ] | Check that the site check has also run on its schedule. The daily run started on its own for the first time on 2026-12-30, about 8 hours late. To look: `gh run list --event schedule`. | Next session |
+| [x] | Check that the site check has also run on its schedule. Both scheduled workflows run every day, 6 to 8 hours late. To look: `gh run list --event schedule`. | Done 2026-12-31 |
 | [x] | Work through the [backlog](#backlog) | Done 2026-12-30 |
 | [ ] | Check major versions proposed by Dependabot before they are merged: compare the built site with the live one, because the tests only use current Chrome. Leaflet and leaflet.markercluster 2 are held back; they need changes in `src/ui/leaflet.js`. | Monthly |
 | [ ] | Delete `scripts/compare-old-new.mjs` | After 2027-02-22, when the old service is gone |

@@ -247,6 +247,7 @@ The app uses `localStorage`. Private/incognito browsing mode disables `localStor
 ### Unreleased
 
 - Added: A home button on the map, below + and −, returns to the full view and clears the state filter
+- Fixed: A deployment could delete a state's daily map file if one download failed, as happened to South Dakota's on 2026-12-30. Downloads are now retried, and the deployment stops rather than lose a file
 
 ### 0.38.0 — 2026-12-30 — Housekeeping
 
