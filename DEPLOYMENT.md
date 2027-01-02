@@ -25,6 +25,8 @@ Note: GitHub Pages on a private repo requires a paid GitHub plan; this repo is p
 
 The daily run asks USGS for each state's gages and percentiles and publishes them as `daily/<state>.json`. This keeps visitors within the USGS request limit. The files cover yesterday to a week ahead, so a few failed runs do no harm. If they are missing or out of date, the app asks USGS directly.
 
+A deployment replaces the whole site, so each one first copies the live files over, trying each download up to 3 times. If a file still cannot be downloaded (and is not simply absent), the build fails with "Deploying now would delete the live files of: …" and the current site stays up. Run the workflow again. A push does not make files that are missing; the daily run does, or start it by hand: `gh workflow run deploy.yml`.
+
 Setup, once: get a [free key](https://api.waterdata.usgs.gov/signup/), then run `gh secret set USGS_API_KEY` and paste it when asked. Start the first run with `gh workflow run deploy.yml`. Without the secret, the site still deploys, but no new files are made.
 
 - Every deployment first copies the files that are live. A state that fails, or that suddenly has far fewer gages, keeps its last good file.
@@ -46,7 +48,7 @@ A check that fails is repeated after a minute. If it fails again, the run fails,
 
 1. Find the last good deployment: `gh run list --workflow deploy.yml`.
 2. For the quickest fix, build and publish it again: `gh run rerun <run ID>`. GitHub allows this for 30 days after the run.
-3. Then undo the bad change on `main` with `git revert <commit>` and push. Otherwise the next daily run publishes it again.
+3. Then undo the bad change: run `git revert <commit>` on a new branch, push it, and merge it through a pull request (nobody can push straight to `main`). Otherwise the next daily run publishes it again.
 
 Versions from before audit batch 3 use `waterservices.usgs.gov`, which USGS shuts down on 2027-02-22. Do not go back to one of those after 2027-01-25, when its answers become too slow.
 
@@ -639,7 +641,7 @@ In GitHub → **Settings → Branches → Add branch protection rule** for `main
 - Require status checks to pass
 - Disallow force-pushes
 
-This project has had these rules since 2026-12-30. The required check is `test`, from `test.yml`. No reviewer is required, and admins can bypass the rules. Dependabot alerts and security updates, secret scanning and push protection are also on. `.github/dependabot.yml` adds a monthly pull request with updates for the packages and the pinned Actions.
+This project has had these rules since 2026-12-30. The required check is `test`, from `test.yml`. No reviewer is required. Since 2026-12-31 the rules apply to admins too (**Do not allow bypassing the above settings**). Dependabot alerts and security updates, secret scanning and push protection are also on. `.github/dependabot.yml` adds a monthly pull request with updates for the packages and the pinned Actions.
 
 ### Use environment-specific branches (optional)
 
